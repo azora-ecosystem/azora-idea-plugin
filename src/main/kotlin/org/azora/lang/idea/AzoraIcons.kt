@@ -29,5 +29,5 @@ object AzoraIcons {
 
     /** The primary Azora file icon, displayed in the project tree, editor tabs, and file choosers. */
     @JvmField
-    val AZORA: Icon = IconLoader.getIcon("/icons/azora_icon.png", AzoraIcons::class.java)
+    val AZORA: Icon = IconLoader.getIcon("/icons/azora_icon.svg", AzoraIcons::class.java)
 }

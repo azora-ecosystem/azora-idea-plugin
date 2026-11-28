@@ -132,6 +132,9 @@ object AzoraTokenTypes {
     /** Colon `:`, used in type annotations and key-value pairs. */
     @JvmField val COLON = AzoraTokenType("COLON")
 
+    /** The prefix of a shorthand named argument, such as `:name`. */
+    @JvmField val ARGUMENT_SHORTHAND = AzoraTokenType("ARGUMENT_SHORTHAND")
+
     /** Dot `.`, used for member access. */
     @JvmField val DOT = AzoraTokenType("DOT")
 

@@ -96,6 +96,25 @@ class AzoraFormattingTest : BasePlatformTestCase() {
         myFixture.checkResult(uiCall.substringBefore("action: 31") + "<caret>")
     }
 
+    fun testReformatKeepsShorthandNamedArgumentsCompact() {
+        val expected = """
+            return Text(
+                text
+                modifier: styled
+                :suffix
+                :key
+            )
+        """.trimIndent()
+        val file = myFixture.configureByText(
+            AzoraFileType.INSTANCE,
+            expected.lineSequence().joinToString("\n") { it.trimStart() },
+        )
+        WriteCommandAction.runWriteCommandAction(project) {
+            CodeStyleManager.getInstance(project).reformat(file)
+        }
+        assertEquals(expected, file.text)
+    }
+
     fun testEnterBetweenWhenBracesInNamedArgument() {
         myFixture.configureByText(AzoraFileType.INSTANCE, "Button(\n    modifier: when {<caret>}\n)")
         myFixture.performEditorAction(IdeActions.ACTION_EDITOR_ENTER)

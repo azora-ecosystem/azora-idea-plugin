@@ -13,12 +13,14 @@ import com.intellij.ide.structureView.StructureViewModel
 import com.intellij.ide.structureView.StructureViewModelBase
 import com.intellij.ide.structureView.StructureViewTreeElement
 import com.intellij.ide.structureView.TreeBasedStructureViewBuilder
-import com.intellij.ide.structureView.impl.common.PsiTreeElementBase
 import com.intellij.ide.util.treeView.smartTree.Sorter
 import com.intellij.lang.PsiStructureViewFactory
+import com.intellij.navigation.ItemPresentation
 import com.intellij.openapi.editor.Editor
+import com.intellij.openapi.fileEditor.OpenFileDescriptor
 import com.intellij.psi.PsiElement
 import com.intellij.psi.PsiFile
+import com.intellij.psi.SmartPointerManager
 import org.azora.lang.idea.AzoraFile
 import org.azora.lang.idea.completion.iconForSymbolKind
 import org.azora.lang.idea.symbol.AzoraSymbolService
@@ -47,12 +49,37 @@ private class AzoraStructureViewModel(file: PsiFile) :
     override fun isAlwaysLeaf(element: StructureViewTreeElement?): Boolean = false
 }
 
-private class AzoraFileStructureElement(file: PsiFile) : PsiTreeElementBase<PsiFile>(file) {
+private abstract class AzoraStructureElement<T : PsiElement>(psiElement: T) : StructureViewTreeElement {
+    private val pointer = SmartPointerManager.createPointer(psiElement)
+    protected val element: T? get() = pointer.element
 
-    override fun getPresentableText(): String = element?.name ?: "Azora file"
+    override fun getValue(): T? = element
 
-    override fun getChildrenBase(): Collection<StructureViewTreeElement> {
-        val file = element ?: return emptyList()
+    override fun getPresentation(): ItemPresentation = object : ItemPresentation {
+        override fun getPresentableText(): String = label()
+        override fun getIcon(unused: Boolean): Icon? = icon()
+    }
+
+    protected abstract fun label(): String
+    protected open fun icon(): Icon? = null
+
+    override fun canNavigate(): Boolean = element?.containingFile?.virtualFile?.isValid == true
+    override fun canNavigateToSource(): Boolean = canNavigate()
+
+    override fun navigate(requestFocus: Boolean) {
+        val target = element ?: return
+        val file = target.containingFile?.virtualFile ?: return
+        OpenFileDescriptor(target.project, file, target.textOffset).navigate(requestFocus)
+    }
+}
+
+private class AzoraFileStructureElement(file: PsiFile) : AzoraStructureElement<PsiFile>(file) {
+
+    override fun label(): String = element?.name ?: "Azora file"
+    override fun icon(): Icon? = element?.fileType?.icon
+
+    override fun getChildren(): Array<StructureViewTreeElement> {
+        val file = element ?: return emptyArray()
         val path = file.virtualFile?.path ?: file.name
         val nodes = mutableListOf<StructureViewTreeElement>()
 
@@ -64,7 +91,7 @@ private class AzoraFileStructureElement(file: PsiFile) : PsiTreeElementBase<PsiF
         AzoraSymbolService.getInstance(file.project)
             .getSymbolsForFile(path, file.text)
             .mapTo(nodes) { symbolElement(file, it) }
-        return nodes
+        return nodes.toTypedArray()
     }
 }
 
@@ -73,11 +100,11 @@ private class AzoraDeclarationElement(
     private val label: String,
     private val nodeIcon: Icon,
     private val children: List<AzoraDeclarationElement> = emptyList(),
-) : PsiTreeElementBase<PsiElement>(psiElement) {
+) : AzoraStructureElement<PsiElement>(psiElement) {
 
-    override fun getPresentableText(): String = label
-    override fun getIcon(open: Boolean): Icon = nodeIcon
-    override fun getChildrenBase(): Collection<StructureViewTreeElement> = children
+    override fun label(): String = label
+    override fun icon(): Icon = nodeIcon
+    override fun getChildren(): Array<StructureViewTreeElement> = children.toTypedArray()
 }
 
 private fun symbolElement(file: PsiFile, symbol: SymbolInfo): AzoraDeclarationElement {

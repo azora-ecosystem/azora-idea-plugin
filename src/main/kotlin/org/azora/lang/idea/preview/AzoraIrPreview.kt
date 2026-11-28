@@ -17,6 +17,7 @@
 package org.azora.lang.idea.preview
 
 import com.intellij.openapi.application.ApplicationManager
+import com.intellij.openapi.application.ReadAction
 import com.intellij.openapi.editor.Document
 import com.intellij.openapi.editor.EditorFactory
 import com.intellij.openapi.editor.event.DocumentEvent
@@ -35,6 +36,7 @@ import com.intellij.util.Alarm
 import org.azora.lang.idea.AzoraFileType
 import java.beans.PropertyChangeListener
 import java.io.File
+import java.nio.file.Files
 import javax.swing.JComponent
 
 /**
@@ -73,6 +75,7 @@ class AzoraIrPreview(
 
     /** The text the panes were last filled from, so an idle wake-up does nothing. */
     private var rendered: String? = null
+    private var disposed = false
 
     init {
         document()?.addDocumentListener(
@@ -118,16 +121,19 @@ class AzoraIrPreview(
     }
 
     private fun refresh() {
-        val source = document()?.text ?: return
-        if (source == rendered) return
-        rendered = source
+        val snapshot = ReadAction.compute<IrSource?, RuntimeException> {
+            if (disposed || project.isDisposed || !file.isValid) return@compute null
+            val document = document() ?: return@compute null
+            IrSource(File(file.path), document.text, FileDocumentManager.getInstance().isDocumentUnsaved(document))
+        } ?: return
+        if (snapshot.text == rendered) return
+        rendered = snapshot.text
         ApplicationManager.getApplication().executeOnPooledThread {
-            val ir = AzoraIrDumper.dump(project, file, source, optimized = false)
-            val opt = AzoraIrDumper.dump(project, file, source, optimized = true)
+            val (ir, optimizedIr) = AzoraIrDumper.dump(snapshot)
             ApplicationManager.getApplication().invokeLater {
-                if (source != rendered) return@invokeLater
+                if (disposed || project.isDisposed || snapshot.text != rendered) return@invokeLater
                 show(generated, ir)
-                show(optimized, opt)
+                show(optimized, optimizedIr)
             }
         }
     }
@@ -170,6 +176,7 @@ class AzoraIrPreview(
      * every listener on it.
      */
     override fun dispose() {
+        disposed = true
         val factory = EditorFactory.getInstance()
         factory.releaseEditor(generated)
         factory.releaseEditor(optimized)
@@ -188,24 +195,25 @@ class AzoraIrPreview(
  * buffer is written beside the real file so that whatever the file imports
  * resolves the way it does for the real one.
  */
-object AzoraIrDumper {
+internal data class IrSource(val file: File, val text: String, val unsaved: Boolean)
 
-    fun dump(project: Project, file: VirtualFile, source: String, optimized: Boolean): String {
-        val binary = compilerBinary() ?: return NO_SDK
-        val saved = FileDocumentManager.getInstance().getDocument(file)?.let {
-            !FileDocumentManager.getInstance().isDocumentUnsaved(it)
-        } ?: true
+internal object AzoraIrDumper {
 
+    fun dump(source: IrSource): Pair<String, String> {
+        val binary = compilerBinary() ?: return NO_SDK to NO_SDK
         var scratch: File? = null
-        val target = if (saved) {
-            File(file.path)
-        } else {
-            val directory = File(file.path).parentFile
-            File(directory, ".azora-preview-${file.nameWithoutExtension}.az")
-                .also { it.writeText(source); scratch = it }
-        }
         return try {
-            run(binary, target, optimized)
+            val target = if (source.unsaved) {
+                Files.createTempFile(source.file.parentFile.toPath(), ".azora-preview-", ".az")
+                    .toFile().also { scratch = it }
+                    .apply { writeText(source.text) }
+            } else {
+                source.file
+            }
+            run(binary, target, optimized = false) to run(binary, target, optimized = true)
+        } catch (failure: java.io.IOException) {
+            val message = "Could not prepare the IR preview:\n${failure.message}"
+            message to message
         } finally {
             scratch?.delete()
         }

@@ -13,7 +13,12 @@ import com.intellij.openapi.extensions.PluginId
 import com.intellij.openapi.progress.ProgressManager
 import com.intellij.openapi.Disposable
 import com.intellij.openapi.application.ApplicationManager
-import com.intellij.openapi.command.WriteCommandAction
+import com.intellij.modcommand.ActionContext
+import com.intellij.modcommand.ModCommand
+import com.intellij.modcommand.ModCommandExecutor
+import com.intellij.modcommand.ModUpdateFileText
+import com.intellij.openapi.command.CommandProcessor
+import com.intellij.openapi.util.TextRange
 import com.intellij.openapi.diagnostic.Logger
 import com.intellij.openapi.editor.Document
 import com.intellij.openapi.editor.EditorFactory
@@ -53,6 +58,7 @@ import org.eclipse.lsp4j.PublishDiagnosticsParams
 import org.eclipse.lsp4j.Range
 import org.eclipse.lsp4j.SemanticTokensParams
 import org.eclipse.lsp4j.ShowMessageRequestParams
+import org.eclipse.lsp4j.TextEdit
 import org.eclipse.lsp4j.TextDocumentContentChangeEvent
 import org.eclipse.lsp4j.TextDocumentIdentifier
 import org.eclipse.lsp4j.TextDocumentItem
@@ -167,16 +173,6 @@ class AzoraLspService(private val project: Project) : Disposable {
             send(server, uri)
         }
         return await(response, REQUEST_TIMEOUT_MS)?.takeIf { document.modificationStamp == stamp }
-    }
-
-    fun apply(action: CodeAction) {
-        val server = serverWithin(REQUEST_TIMEOUT_MS) ?: return
-        val resolved = if (action.edit == null && action.data != null) {
-            runCatching {
-                server.textDocumentService.resolveCodeAction(action).get(REQUEST_TIMEOUT_MS, TimeUnit.MILLISECONDS)
-            }.getOrDefault(action)
-        } else action
-        resolved.edit?.let(::applyWorkspaceEdit)
     }
 
     fun close(file: VirtualFile) = synchronized(opened) {
@@ -323,8 +319,8 @@ class AzoraLspService(private val project: Project) : Disposable {
 
     private fun requestCodeActions(params: PublishDiagnosticsParams) {
         val server = remote ?: return
-        val expectedVersion = opened[params.uri]?.version ?: return
-        if (params.version != null && params.version != expectedVersion) return
+        val expected = opened[params.uri] ?: return
+        if (params.version != null && params.version != expected.version) return
         val range = params.diagnostics.fold(null as Range?) { combined, diagnostic ->
             if (combined == null) diagnostic.range else Range(
                 minPosition(combined.start, diagnostic.range.start),
@@ -337,43 +333,71 @@ class AzoraLspService(private val project: Project) : Disposable {
                 range,
                 CodeActionContext(params.diagnostics),
             ),
-        ).thenAccept { returned ->
-            if (opened[params.uri]?.version != expectedVersion) return@thenAccept
-            actions[params.uri] = ActionSnapshot(
-                expectedVersion,
-                returned.orEmpty().mapNotNull { if (it.isRight) it.right else null },
-            )
+        ).thenCompose { returned ->
+            if (opened[params.uri] !== expected) return@thenCompose CompletableFuture.completedFuture(emptyList())
+            val fixes = returned.orEmpty().mapNotNull { item ->
+                val action = item.right?.takeIf { it.disabled == null } ?: return@mapNotNull null
+                when {
+                    action.edit != null -> CompletableFuture.completedFuture(action)
+                    action.data != null -> server.textDocumentService.resolveCodeAction(action)
+                        .completeOnTimeout(null, REQUEST_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+                        .exceptionally { null }
+                    else -> null
+                }
+            }
+            CompletableFuture.allOf(*fixes.toTypedArray()).thenApply {
+                fixes.mapNotNull { it.getNow(null)?.takeIf { result -> result.edit != null && result.disabled == null } }
+            }
+        }.thenAccept { fixes ->
+            if (opened[params.uri] !== expected) return@thenAccept
+            actions[params.uri] = ActionSnapshot(expected.version, fixes)
             restartDaemon(params.uri)
         }
     }
 
-    private fun applyWorkspaceEdit(edit: WorkspaceEdit) {
-        ApplicationManager.getApplication().invokeLater {
-            val changes = mutableMapOf<String, MutableList<org.eclipse.lsp4j.TextEdit>>()
-            edit.changes.orEmpty().forEach { (uri, edits) -> changes.getOrPut(uri) { mutableListOf() }.addAll(edits) }
-            edit.documentChanges.orEmpty().forEach { change ->
-                if (!change.isLeft) return@forEach
-                val documentEdit = change.left
-                val uri = documentEdit.textDocument.uri
-                val expected = documentEdit.textDocument.version
-                val current = opened[uri]?.version
-                if (expected != null && current != expected) return@invokeLater
-                changes.getOrPut(uri) { mutableListOf() }.addAll(documentEdit.edits)
+    /** Prepare the entire edit before handing it to IntelliJ's intention executor. */
+    internal fun workspaceEditCommand(edit: WorkspaceEdit): ModCommand? {
+        val changes = linkedMapOf<String, MutableList<TextEdit>>()
+        edit.changes.orEmpty().forEach { (uri, edits) -> changes.getOrPut(uri) { mutableListOf() }.addAll(edits) }
+        for (change in edit.documentChanges.orEmpty()) {
+            if (!change.isLeft) return null
+            val documentEdit = change.left
+            val id = documentEdit.textDocument
+            val state = opened[id.uri]
+            if (id.version != null && (state == null || state.version != id.version || state.stamp != state.document.modificationStamp)) {
+                return null
             }
-            WriteCommandAction.runWriteCommandAction(project, "Apply Azora fix", null, Runnable {
-                changes.forEach { (uri, edits) ->
-                    val file = AzoraLspCodec.findFile(uri) ?: return@forEach
-                    val document = FileDocumentManager.getInstance().getDocument(file) ?: return@forEach
-                    edits.sortedByDescending { offset(document, it.range.start) }.forEach { textEdit ->
-                        val start = offset(document, textEdit.range.start)
-                        val end = offset(document, textEdit.range.end)
-                        if (start in 0..end && end <= document.textLength) {
-                            document.replaceString(start, end, textEdit.newText)
-                        }
-                    }
-                }
-            })
+            changes.getOrPut(id.uri) { mutableListOf() }.addAll(documentEdit.edits)
         }
+
+        var command = ModCommand.nop()
+        for ((uri, edits) in changes) {
+            val state = opened[uri]
+            val manager = FileDocumentManager.getInstance()
+            val file = state?.document?.let(manager::getFile) ?: AzoraLspCodec.findFile(uri) ?: return null
+            val document = state?.document ?: manager.getDocument(file) ?: return null
+            val original = document.text
+            val replacements = edits.map { edit ->
+                val start = AzoraLspCodec.offset(document, edit.range.start) ?: return null
+                val end = AzoraLspCodec.offset(document, edit.range.end) ?: return null
+                if (end < start) return null
+                TextRange(start, end) to edit.newText
+            }.sortedBy { (range, _) -> range.startOffset }
+            var endOfPrevious = 0
+            for ((range, _) in replacements) {
+                if (range.startOffset < endOfPrevious) return null
+                endOfPrevious = range.endOffset
+            }
+
+            val updated = StringBuilder(original)
+            for ((range, text) in replacements.asReversed()) {
+                updated.replace(range.startOffset, range.endOffset, text)
+            }
+            if (updated.toString() != original) {
+                command = command.andThen(ModUpdateFileText(file, original, updated.toString(), emptyList()))
+            }
+        }
+        return command
     }
 
     private fun serverWithin(timeoutMs: Long): LanguageServer? =
@@ -406,13 +430,6 @@ class AzoraLspService(private val project: Project) : Disposable {
         val safe = offset.coerceIn(0, document.textLength)
         val line = document.getLineNumber(safe)
         return Position(line, safe - document.getLineStartOffset(line))
-    }
-
-    private fun offset(document: Document, position: Position): Int {
-        if (document.lineCount == 0) return 0
-        val line = position.line.coerceIn(0, document.lineCount - 1)
-        return (document.getLineStartOffset(line) + position.character)
-            .coerceAtMost(document.getLineEndOffset(line))
     }
 
     private fun restartDaemon(uri: String) {
@@ -480,8 +497,22 @@ class AzoraLspService(private val project: Project) : Disposable {
         }
 
         override fun applyEdit(params: ApplyWorkspaceEditParams): CompletableFuture<ApplyWorkspaceEditResponse> {
-            applyWorkspaceEdit(params.edit)
-            return CompletableFuture.completedFuture(ApplyWorkspaceEditResponse(true))
+            val response = CompletableFuture<ApplyWorkspaceEditResponse>()
+            ApplicationManager.getApplication().invokeLater {
+                val command = if (project.isDisposed) null else workspaceEditCommand(params.edit)
+                val file = command?.modifiedFiles()?.firstOrNull()?.let(PsiManager.getInstance(project)::findFile)
+                if (command == null || file == null) {
+                    response.complete(ApplyWorkspaceEditResponse(command?.isEmpty == true))
+                    return@invokeLater
+                }
+                CommandProcessor.getInstance().executeCommand(project, {
+                    val result = ModCommandExecutor.getInstance().executeInBatch(
+                        ActionContext(project, file, 0, TextRange.EMPTY_RANGE, null), command,
+                    )
+                    response.complete(ApplyWorkspaceEditResponse(result == ModCommandExecutor.Result.SUCCESS))
+                }, params.label ?: "Apply Azora fix", null)
+            }
+            return response
         }
     }
 

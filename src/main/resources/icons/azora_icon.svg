@@ -1,0 +1,9 @@
+<svg width="16" height="16" viewBox="11.5 12.5 1000 1000" xmlns="http://www.w3.org/2000/svg">
+    <defs><clipPath id="azoraDisc"><circle cx="452.0" cy="585.5" r="131.5"/></clipPath></defs>
+    <path d="M628.5,177 L1006,841 L795,841 Q783,836 752.5,790 L515.2,369.3 Z" fill="#013686"/>
+    <polygon points="628.5,177.0 650.4,216.3 537.2,408.3 515.2,369.3" fill="#002661"/>
+    <circle cx="452.0" cy="585.5" r="131.5" fill="#BD30E5"/>
+    <polygon points="628.6,177.0 673.6,177.0 277.8,848.0 232.8,848.0" fill="#7F09A0" clip-path="url(#azoraDisc)"/>
+    <path d="M412.9,177 L628.6,177 L232.8,848 L40,848 Q16,849 19,832 Z" fill="#C9DAFD"/>
+    <polygon points="455.0,177.0 628.6,177.0 232.8,848.0 53.6,848.0" fill="#5286FA"/>
+</svg>

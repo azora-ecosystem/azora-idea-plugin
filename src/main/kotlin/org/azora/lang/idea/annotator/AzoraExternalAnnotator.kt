@@ -5,14 +5,18 @@
 
 package org.azora.lang.idea.annotator
 
-import com.intellij.codeInsight.intention.IntentionAction
+import com.intellij.modcommand.ActionContext
+import com.intellij.modcommand.ModCommand
+import com.intellij.modcommand.ModCommandAction
+import com.intellij.modcommand.Presentation
 import com.intellij.lang.annotation.AnnotationHolder
 import com.intellij.lang.annotation.ExternalAnnotator
 import com.intellij.lang.annotation.HighlightSeverity
 import com.intellij.openapi.components.service
 import com.intellij.openapi.editor.Document
 import com.intellij.openapi.editor.Editor
-import com.intellij.openapi.project.Project
+import com.intellij.openapi.project.DumbAware
+import com.intellij.openapi.vfs.VirtualFile
 import com.intellij.openapi.util.TextRange
 import com.intellij.psi.PsiFile
 import org.azora.lang.idea.highlighting.AzoraSyntaxHighlighter
@@ -29,12 +33,14 @@ class AzoraExternalAnnotator : ExternalAnnotator<AzoraLspAnnotationInfo, AzoraLs
         val virtualFile = file.virtualFile ?: return null
         if (!virtualFile.extension.equals("az", true)) return null
         val snapshot = file.project.service<AzoraLspService>().snapshot(virtualFile, editor.document)
-        return AzoraLspAnnotationInfo(editor.document, snapshot)
+        return AzoraLspAnnotationInfo(editor.document, editor.document.modificationStamp, snapshot)
     }
 
     override fun doAnnotate(collectedInfo: AzoraLspAnnotationInfo): AzoraLspAnnotationInfo = collectedInfo
 
     override fun apply(file: PsiFile, result: AzoraLspAnnotationInfo, holder: AnnotationHolder) {
+        if (result.document.modificationStamp != result.stamp) return
+        val virtualFile = file.virtualFile ?: return
         for (diagnostic in result.snapshot.diagnostics) {
             val range = textRange(result.document, diagnostic) ?: continue
             val severity = when (diagnostic.severity) {
@@ -47,7 +53,8 @@ class AzoraExternalAnnotator : ExternalAnnotator<AzoraLspAnnotationInfo, AzoraLs
             if (severity == HighlightSeverity.ERROR) builder = builder.textAttributes(AzoraSyntaxHighlighter.ERROR)
             if (severity == HighlightSeverity.WARNING) builder = builder.textAttributes(AzoraSyntaxHighlighter.WARNING)
             matchingActions(diagnostic, result.snapshot.actions).forEach { action ->
-                builder = builder.withFix(AzoraLspCodeAction(action))
+                val edit = action.edit ?: return@forEach
+                builder = builder.withFix(AzoraLspCodeAction(action.title, edit, virtualFile, result.stamp).asAzoraIntention(action.title))
             }
             builder.create()
         }
@@ -79,17 +86,26 @@ class AzoraExternalAnnotator : ExternalAnnotator<AzoraLspAnnotationInfo, AzoraLs
     }
 }
 
-data class AzoraLspAnnotationInfo(val document: Document, val snapshot: LspSnapshot)
+data class AzoraLspAnnotationInfo(val document: Document, val stamp: Long, val snapshot: LspSnapshot)
 
-private class AzoraLspCodeAction(private val action: CodeAction) : IntentionAction {
-    override fun getText(): String = action.title
+private class AzoraLspCodeAction(
+    private val title: String,
+    private val edit: org.eclipse.lsp4j.WorkspaceEdit,
+    private val source: VirtualFile,
+    private val stamp: Long,
+) : ModCommandAction, DumbAware {
     override fun getFamilyName(): String = "Azora"
-    override fun isAvailable(project: Project, editor: Editor?, file: PsiFile?): Boolean =
-        editor != null && file?.virtualFile?.extension.equals("az", true) && action.disabled == null
 
-    override fun invoke(project: Project, editor: Editor?, file: PsiFile?) {
-        project.service<AzoraLspService>().apply(action)
+    override fun getPresentation(context: ActionContext): Presentation? =
+        Presentation.of(title).takeIf { isCurrent(context) }
+
+    override fun perform(context: ActionContext): ModCommand {
+        if (!isCurrent(context)) return ModCommand.nop()
+        return context.project().service<AzoraLspService>().workspaceEditCommand(edit) ?: ModCommand.nop()
     }
 
-    override fun startInWriteAction(): Boolean = false
+    private fun isCurrent(context: ActionContext): Boolean {
+        val file = context.file().originalFile
+        return file.virtualFile == source && file.viewProvider.document?.modificationStamp == stamp
+    }
 }

@@ -24,7 +24,7 @@ import org.azora.lang.idea.symbol.AzoraProjectWords
  * that lint is promoted into the server protocol.
  */
 class AzoraEditorInspectionAnnotator :
-    ExternalAnnotator<AzoraEditorInspectionInfo, List<AzoraDiagnostic>>() {
+    ExternalAnnotator<AzoraEditorInspectionInfo, AzoraEditorInspectionResult>() {
 
     override fun collectInformation(
         file: PsiFile,
@@ -33,11 +33,11 @@ class AzoraEditorInspectionAnnotator :
     ): AzoraEditorInspectionInfo {
         val source = file.text
         val candidates = unused(source).mapTo(linkedSetOf()) { it.name }
-        return AzoraEditorInspectionInfo(source, AzoraProjectWords.writtenOutside(file, candidates))
+        return AzoraEditorInspectionInfo(source, editor.document.modificationStamp, AzoraProjectWords.writtenOutside(file, candidates))
     }
 
-    override fun doAnnotate(info: AzoraEditorInspectionInfo): List<AzoraDiagnostic> =
-        unused(info.source).asSequence()
+    override fun doAnnotate(info: AzoraEditorInspectionInfo): AzoraEditorInspectionResult {
+        val diagnostics = unused(info.source).asSequence()
             // Local bindings are compiler diagnostics now, including their
             // version-checked rename fix. Keep this adapter for declarations
             // the compiler cannot yet classify across the workspace.
@@ -65,19 +65,26 @@ class AzoraEditorInspectionAnnotator :
                     listOf(fix),
                 )
             }.toList()
+        return AzoraEditorInspectionResult(info.stamp, diagnostics)
+    }
 
-    override fun apply(file: PsiFile, result: List<AzoraDiagnostic>, holder: AnnotationHolder) {
+    override fun apply(file: PsiFile, result: AzoraEditorInspectionResult, holder: AnnotationHolder) {
+        val virtualFile = file.virtualFile ?: return
+        if (file.viewProvider.document?.modificationStamp != result.stamp) return
         val length = file.textLength
-        result.forEach { diagnostic ->
+        result.diagnostics.forEach { diagnostic ->
             val start = diagnostic.range.startOffset.coerceIn(0, length)
             val end = diagnostic.range.endOffset.coerceIn(start, length)
             if (end <= start) return@forEach
             var annotation = holder.newAnnotation(diagnostic.severity, diagnostic.message)
                 .range(TextRange(start, end))
                 .textAttributes(AzoraSyntaxHighlighter.WARNING)
-            diagnostic.fixes.forEach { fix ->
+            for (fix in diagnostic.fixes) {
+                val replacement = fix.replacement ?: continue
                 annotation = annotation.withFix(
-                    AzoraReplacementFix(fix.title, fix.range ?: diagnostic.range, fix.replacement),
+                    AzoraReplacementFix(
+                        fix.title, virtualFile, result.stamp, fix.range ?: diagnostic.range, replacement,
+                    ).asAzoraIntention(fix.title),
                 )
             }
             annotation.create()
@@ -109,4 +116,6 @@ class AzoraEditorInspectionAnnotator :
     }
 }
 
-data class AzoraEditorInspectionInfo(val source: String, val namedElsewhere: Set<String>)
+data class AzoraEditorInspectionInfo(val source: String, val stamp: Long, val namedElsewhere: Set<String>)
+
+data class AzoraEditorInspectionResult(val stamp: Long, val diagnostics: List<AzoraDiagnostic>)

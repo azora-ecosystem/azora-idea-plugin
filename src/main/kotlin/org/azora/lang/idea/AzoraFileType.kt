@@ -48,6 +48,6 @@ class AzoraFileType private constructor() : LanguageFileType(AzoraLanguage) {
         val INSTANCE = AzoraFileType()
 
         /** The icon for Azora files, loaded once from the plugin resources. */
-        private val AZORA_ICON: Icon = IconLoader.getIcon("/icons/azora_icon.png", AzoraFileType::class.java)
+        private val AZORA_ICON: Icon = IconLoader.getIcon("/icons/azora_icon.svg", AzoraFileType::class.java)
     }
 }

@@ -32,6 +32,7 @@ class AzoraFormattingModelBuilder : FormattingModelBuilder {
             .before(Tokens.COMMA).spaces(0)
             .after(Tokens.COLON).spaces(1)
             .before(Tokens.COLON).spaces(0)
+            .after(Tokens.ARGUMENT_SHORTHAND).spaces(0)
             .before(Tokens.SEMICOLON).spaces(0)
             .around(Tokens.ARROW).spaces(1)
             .before(Tokens.L_BRACE).spaces(1)

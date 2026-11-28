@@ -79,7 +79,7 @@ class AzoraSyntaxHighlighter : SyntaxHighlighterBase() {
             AzoraTokenTypes.L_BRACE, AzoraTokenTypes.R_BRACE -> BRACE_KEYS
             AzoraTokenTypes.L_BRACKET, AzoraTokenTypes.R_BRACKET -> BRACKET_KEYS
             AzoraTokenTypes.COMMA -> COMMA_KEYS
-            AzoraTokenTypes.COLON -> COLON_KEYS
+            AzoraTokenTypes.COLON, AzoraTokenTypes.ARGUMENT_SHORTHAND -> COLON_KEYS
             AzoraTokenTypes.ARROW -> ARROW_KEYS
             AzoraTokenTypes.DOT -> DOT_KEYS
             AzoraTokenTypes.SEMICOLON -> SEMICOLON_KEYS

@@ -5,7 +5,7 @@ plugins {
 }
 
 group = "org.azora.lang"
-version = "0.1.1"
+version = providers.gradleProperty("azoraPluginVersion").getOrElse("0.1.2")
 
 repositories {
     mavenCentral()
@@ -14,12 +14,13 @@ repositories {
     }
 }
 
-val useLocalIde = file("/Applications/Android Studio.app").exists() && System.getenv("CI") == null
+val localIde = providers.gradleProperty("azoraIdePath").orNull
+    ?: "/Applications/Android Studio.app".takeIf { System.getenv("CI") == null && file(it).exists() }
 
 dependencies {
     intellijPlatform {
-        if (useLocalIde) {
-            local("/Applications/Android Studio.app")
+        if (localIde != null) {
+            local(localIde)
         } else {
             intellijIdea("2025.3")
         }
@@ -53,8 +54,8 @@ intellijPlatform {
         }
         changeNotes = """
             <ul>
-                <li>Fix block indentation when moving code with Cut and Paste, including selections that begin at the first token.</li>
-                <li>Indent multiline modifier chains inside named arguments and <code>when</code> branches.</li>
+                <li>The new Azora mark: plugin icon and file icons, drawn as vectors for light and dark themes.</li>
+                <li>Bundled AZLS understands <code>.Start, else -&gt;</code> arms, <code>try then</code> / <code>catch then</code>, <code>inline for &hellip; then</code>, <code>return for</code>, <code>::name</code> statics of the expected type, and comma-free values one per line in calls and collection literals.</li>
             </ul>
         """.trimIndent()
     }
@@ -78,6 +79,7 @@ tasks.withType<org.jetbrains.intellij.platform.gradle.tasks.PrepareSandboxTask>(
     from(listOf(azlsJar, compilerDir.resolve("LICENSE"))) { into("${project.name}/azls") }
     from(compilerDir.resolve("std")) {
         include("**/*.az")
+        includeEmptyDirs = false
         into("${project.name}/azls/std/src")
     }
     from("src/main/azls/package.azon") { into("${project.name}/azls/std") }

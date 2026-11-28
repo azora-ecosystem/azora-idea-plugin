@@ -172,6 +172,7 @@ class AzoraLexerAdapter : LexerBase() {
         // open splice remembers the brace depth it was opened at; the `}` that
         // returns to that depth is the one that closes it.
         var braceDepth = 0
+        var parenDepth = 0
         val spliceDepths = ArrayDeque<Int>()
 
         while (pos < len) {
@@ -341,12 +342,17 @@ class AzoraLexerAdapter : LexerBase() {
                         when (type.first) {
                             AzoraTokenTypes.L_BRACE -> braceDepth++
                             AzoraTokenTypes.R_BRACE -> braceDepth = (braceDepth - 1).coerceAtLeast(0)
+                            AzoraTokenTypes.L_PAREN -> parenDepth++
+                            AzoraTokenTypes.R_PAREN -> parenDepth = (parenDepth - 1).coerceAtLeast(0)
                         }
                         if (closesSplice) {
                             spliceDepths.removeLast()
                             result.add(LexToken(AzoraTokenTypes.INTERPOLATION_END, start + startOffset, pos + startOffset))
                         } else {
-                            result.add(LexToken(type.first, start + startOffset, pos + startOffset))
+                            val tokenType = if (type.first == AzoraTokenTypes.COLON && parenDepth > 0 &&
+                                isArgumentShorthand(source, start, result)
+                            ) AzoraTokenTypes.ARGUMENT_SHORTHAND else type.first
+                            result.add(LexToken(tokenType, start + startOffset, pos + startOffset))
                         }
                     } else {
                         // Single unknown character
@@ -358,6 +364,13 @@ class AzoraLexerAdapter : LexerBase() {
         }
 
         return result
+    }
+
+    private fun isArgumentShorthand(source: String, colon: Int, tokens: List<LexToken>): Boolean {
+        if (source.getOrNull(colon + 1)?.let(::isIdentifierStart) != true) return false
+        val previous = tokens.lastOrNull { it.type !in AzoraTokenTypes.IGNORABLE } ?: return false
+        return previous.type == AzoraTokenTypes.L_PAREN || previous.type == AzoraTokenTypes.COMMA ||
+            source.indexOf('\n', previous.end - startOffset).let { it in 0 until colon }
     }
 
     /**

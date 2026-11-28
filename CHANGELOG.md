@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.2
+
+- The new Azora mark for the plugin and for `.az` / `.azon` file icons, as SVG with light and dark variants.
+- Bundle the current AZLS and standard library: `.Start, else ->` arms, one-statement `try then` / `catch then` / `catch e then`, `inline for … then`, `return for … else`, `::name` statics resolved from the expected type, and comma-free values one per line in calls and collection literals are all accepted.
+
 ## 0.1.1
 
 - Preserve relative indentation, manual alignment, and raw string contents when moving code with Cut and Paste in Indent Block mode.

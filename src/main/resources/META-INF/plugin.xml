@@ -214,7 +214,7 @@
             class="org.azora.lang.idea.project.AzoraNewProjectAction"
             text="Azora Project"
             description="Create a new Azora project"
-            icon="/icons/azora_icon.png">
+            icon="/icons/azora_icon.svg">
             <add-to-group group-id="NewGroup" anchor="first"/>
             <add-to-group group-id="WelcomeScreen.QuickStart" anchor="last"/>
         </action>

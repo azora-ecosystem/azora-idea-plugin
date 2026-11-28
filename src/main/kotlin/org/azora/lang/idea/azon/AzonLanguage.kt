@@ -63,7 +63,7 @@ class AzonFileType private constructor() : LanguageFileType(AzonLanguage) {
         @JvmField
         val INSTANCE = AzonFileType()
 
-        private val AZON_ICON: Icon = IconLoader.getIcon("/icons/azora_icon.png", AzonFileType::class.java)
+        private val AZON_ICON: Icon = IconLoader.getIcon("/icons/azora_icon.svg", AzonFileType::class.java)
     }
 }
 

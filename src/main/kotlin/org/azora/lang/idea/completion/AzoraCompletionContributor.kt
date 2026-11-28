@@ -61,6 +61,8 @@ class AzoraCompletionContributor : CompletionContributor() {
                     val prefix = completionPrefix(source, offset)
                     val matcher = result.withPrefixMatcher(PlainPrefixMatcher(prefix, true))
                     val start = offset - prefix.length
+                    val shorthand = source.getOrNull(start - 1) == ':' &&
+                        parameters.originalFile.findElementAt(start - 1)?.node?.elementType == AzoraTokenTypes.ARGUMENT_SHORTHAND
                     val afterMemberDot = source.getOrNull(start - 1) == '.' &&
                         source.getOrNull(start - 2) != '.'
                     val nullableAccess = afterMemberDot && source.getOrNull(start - 2) == '?'
@@ -72,6 +74,7 @@ class AzoraCompletionContributor : CompletionContributor() {
                         position.project.service<AzoraLspService>().complete(file, document, offset)
 
                     for (item in items) {
+                        if (shorthand && (item.kind != CompletionItemKind.Variable || item.insertText != item.label)) continue
                         if (item.kind == CompletionItemKind.Keyword &&
                             (qualified || prefix.isEmpty() || item.label !in AzoraLanguageFacts.hardKeywords)
                         ) continue
@@ -93,7 +96,7 @@ class AzoraCompletionContributor : CompletionContributor() {
                                 )
                             }
                     }
-                    if (items.isEmpty() && prefix.isNotEmpty() && !qualified && !importing) {
+                    if (items.isEmpty() && prefix.isNotEmpty() && !qualified && !importing && !shorthand) {
                         AzoraLanguageFacts.allCompletionKeywords.forEach { matcher.addElement(LookupElementBuilder.create(it)) }
                     }
                 }
