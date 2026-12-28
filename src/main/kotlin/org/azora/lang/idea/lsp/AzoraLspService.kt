@@ -30,6 +30,7 @@ import com.intellij.openapi.vfs.VirtualFile
 import com.intellij.openapi.vfs.VirtualFileManager
 import com.intellij.psi.PsiManager
 import com.intellij.util.concurrency.AppExecutorUtil
+import org.azora.lang.idea.project.AzoraSdkSettings
 import org.eclipse.lsp4j.ApplyWorkspaceEditParams
 import org.eclipse.lsp4j.ApplyWorkspaceEditResponse
 import org.eclipse.lsp4j.ClientCapabilities
@@ -92,6 +93,7 @@ class AzoraLspService(private val project: Project) : Disposable {
     private val disposed = AtomicBoolean(false)
     private val restarts = AtomicInteger(0)
     private val opened = AzoraDocuments()
+    private val nativeDiagnostics = ConcurrentHashMap<String, PublishedSnapshot>()
     private val diagnostics = ConcurrentHashMap<String, PublishedSnapshot>()
     private val actions = ConcurrentHashMap<String, ActionSnapshot>()
     private val semanticTokens = ConcurrentHashMap<String, TokenSnapshot>()
@@ -117,7 +119,8 @@ class AzoraLspService(private val project: Project) : Disposable {
         ensureOpen(file, document)
         val uri = uri(file)
         val version = opened[uri]?.version
-        val published = diagnostics[uri]?.takeIf { it.version == version }
+        val published = nativeDiagnostics[uri]?.takeIf { it.version == version }
+            ?: diagnostics[uri]?.takeIf { it.version == version }
         return LspSnapshot(
             diagnostics = published?.diagnostics.orEmpty(),
             actions = actions[uri]?.takeIf { it.version == version }?.actions.orEmpty(),
@@ -179,6 +182,7 @@ class AzoraLspService(private val project: Project) : Disposable {
 
     fun close(file: VirtualFile) = synchronized(opened) {
         val state = opened.remove(uri(file)) ?: return@synchronized
+        nativeDiagnostics.remove(state.uri)
         diagnostics.remove(state.uri)
         actions.remove(state.uri)
         semanticTokens.remove(state.uri)
@@ -240,7 +244,10 @@ class AzoraLspService(private val project: Project) : Disposable {
                 synchronized(opened) {
                     if (disposed.get() || ready !== connectionReady) return@thenAccept
                     remote = server
-                    opened.replay().forEach { publishDocument(server, it, true) }
+                    opened.replay().forEach {
+                        publishDocument(server, it, true)
+                        scheduleNative(it)
+                    }
                     connectionReady.complete(server)
                 }
             }.exceptionally { error ->
@@ -288,10 +295,29 @@ class AzoraLspService(private val project: Project) : Disposable {
     private fun synchronizeDocument(server: LanguageServer?, uri: String, document: Document) {
         val first = !opened.containsKey(uri)
         val state = opened.update(uri, document) ?: return
+        nativeDiagnostics.remove(uri)
         diagnostics.remove(uri)
         actions.remove(uri)
         semanticTokens.remove(uri)
+        scheduleNative(state)
         if (server != null) publishDocument(server, state, first)
+    }
+
+    private fun scheduleNative(state: OpenDocument) {
+        if (!state.uri.startsWith("file:")) return
+        fun current() = !disposed.get() && opened[state.uri] === state
+        AppExecutorUtil.getAppScheduledExecutorService().schedule({
+            if (!current()) return@schedule
+            val binary = AzoraSdkSettings.getInstance().compiler() ?: return@schedule
+            val file = File(java.net.URI(state.uri))
+            val result = AzoraNativeAnalysis.analyze(binary, file, state.text.toString(), state.version, ::current)
+                ?: return@schedule
+            synchronized(opened) {
+                if (!current()) return@schedule
+                nativeDiagnostics[state.uri] = PublishedSnapshot(state.version, result)
+            }
+            restartDaemon(state.uri)
+        }, 350, TimeUnit.MILLISECONDS)
     }
 
     private fun publishDocument(server: LanguageServer, state: OpenDocument, first: Boolean) {
@@ -443,13 +469,25 @@ class AzoraLspService(private val project: Project) : Disposable {
         return Position(line, safe - document.getLineStartOffset(line))
     }
 
+    private val pendingRefresh = ConcurrentHashMap.newKeySet<String>()
+
+    /** Merge token, action and diagnostic arrivals. Never invalidate an active highlighting pass. */
     private fun restartDaemon(uri: String) {
-        ApplicationManager.getApplication().invokeLater {
-            if (project.isDisposed) return@invokeLater
-            val file = AzoraLspCodec.findFile(uri) ?: return@invokeLater
-            val psi = PsiManager.getInstance(project).findFile(file) ?: return@invokeLater
-            DaemonCodeAnalyzer.getInstance(project).restart(psi)
-        }
+        if (disposed.get() || !pendingRefresh.add(uri)) return
+        AppExecutorUtil.getAppScheduledExecutorService().schedule({
+            ApplicationManager.getApplication().invokeLater {
+                pendingRefresh.remove(uri)
+                if (disposed.get() || project.isDisposed || !opened.containsKey(uri)) return@invokeLater
+                val daemon = DaemonCodeAnalyzer.getInstance(project)
+                if (daemon.isRunning) {
+                    restartDaemon(uri)
+                    return@invokeLater
+                }
+                val file = AzoraLspCodec.findFile(uri) ?: return@invokeLater
+                val psi = PsiManager.getInstance(project).findFile(file) ?: return@invokeLater
+                daemon.restart(psi, "Azora analysis updated")
+            }
+        }, 100, TimeUnit.MILLISECONDS)
     }
 
     private fun drainStderr(started: Process) {
@@ -479,6 +517,7 @@ class AzoraLspService(private val project: Project) : Disposable {
         runCatching { remote?.exit() }
         process?.destroy()
         opened.clear()
+        nativeDiagnostics.clear()
         diagnostics.clear()
         actions.clear()
         semanticTokens.clear()
