@@ -5,7 +5,7 @@ runs:
   steps:
     - uses: actions/checkout@v4
       with:
-        repository: azoralabs/azora-lang
+        repository: azora-ecosystem/azora-lang
         ref: 568c55fc8c572b8bb88fb78e07d55d0a18e848eb
         path: .azora-compiler
         persist-credentials: false
@@ -18,3 +18,18 @@ runs:
     - name: Select compiler artifacts for the plugin build
       shell: bash
       run: echo "AZORA_COMPILER_DIR=$GITHUB_WORKSPACE/.azora-compiler" >> "$GITHUB_ENV"
+
+    # Native 0.1 tooling speaks protocol 1. JVM AZLS above supplies LSP features.
+    - uses: actions/checkout@v4
+      with:
+        repository: azora-ecosystem/azora-lang
+        ref: 6ba479ae86da1dafa34f2779dc6bde7d01fa1108
+        path: .azora-native
+        persist-credentials: false
+
+    - name: Build native SDK for integration tests
+      shell: bash
+      working-directory: .azora-native
+      run: |
+        make -s -j 4 CXX=clang++ CXXFLAGS="-std=c++20 -O0 -Isrc -fno-rtti -fwrapv" build/release/azora
+        echo "AZORA_NATIVE_BIN=$PWD/build/release/azora" >> "$GITHUB_ENV"

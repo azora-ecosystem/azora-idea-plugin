@@ -55,22 +55,25 @@ object AzoraProjectScaffolder {
      */
     fun scaffold(root: File, name: String, kind: AzoraProjectKind) {
         root.mkdirs()
-        val moduleName = name.toSnakeCase().ifEmpty { "app" }
+        val identifier = name.toSnakeCase().replace(Regex("[^a-z0-9]+"), "").ifBlank { "app" }
+        val moduleName = if (identifier.first().isDigit() || identifier in AzoraLanguageFacts.hardKeywords)
+            "app$identifier" else identifier
+        val packageName = name.takeIf { it.matches(Regex("[a-z][a-z0-9_-]*")) } ?: moduleName
 
         when (kind) {
-            AzoraProjectKind.EXECUTABLE -> scaffoldExecutable(root, name, moduleName)
-            AzoraProjectKind.LIBRARY -> scaffoldLibrary(root, name, moduleName)
-            AzoraProjectKind.WORKSPACE -> scaffoldWorkspace(root, name, moduleName)
+            AzoraProjectKind.EXECUTABLE -> scaffoldExecutable(root, packageName, moduleName)
+            AzoraProjectKind.LIBRARY -> scaffoldLibrary(root, packageName, moduleName)
+            AzoraProjectKind.WORKSPACE -> scaffoldWorkspace(root, packageName, moduleName)
         }
 
         write(File(root, ".gitignore"), GITIGNORE)
-        write(File(root, "README.md"), readme(name, kind))
+        write(File(root, "README.md"), readme(packageName, kind))
     }
 
     // ── Single-package projects ────────────────────────────────────────
 
     private fun scaffoldExecutable(root: File, name: String, module: String) {
-        write(File(root, "package.azon"), executableManifest(name, module))
+        write(File(root, "azora.azon"), executableManifest(name, module))
         write(
             File(root, "src/main.az"),
             """
@@ -88,7 +91,7 @@ object AzoraProjectScaffolder {
             }
 
             test "greet names the caller" {
-                assert greet("world") == "Hello, world!"
+                assert greet("world") == "Hello, world!" panic "unexpected greeting"
             }
             """.trimIndent() + "\n"
         )
@@ -109,7 +112,7 @@ object AzoraProjectScaffolder {
 
             impl Point {
                 /** The distance from this point to [other]. */
-                exposed func distanceTo[self: Self&](other: Point): std::Double {
+                exposed func &.distanceTo(other: Point): std::Double {
                     fin dx = other.x - self.x
                     fin dy = other.y - self.y
                     return dx * dx + dy * dy
@@ -118,7 +121,7 @@ object AzoraProjectScaffolder {
 
             test "a point is zero distance from itself" {
                 fin origin = Point(x: 0.0, y: 0.0)
-                assert origin.distanceTo(origin) == 0.0
+                assert origin.distanceTo(origin) == 0.0 panic "distance must be zero"
             }
             """.trimIndent() + "\n"
         )
@@ -146,7 +149,7 @@ object AzoraProjectScaffolder {
             }
 
             test "greeting names the caller" {
-                assert greeting("world") == "Hello, world!"
+                assert greeting("world") == "Hello, world!" panic "unexpected greeting"
             }
             """.trimIndent() + "\n"
         )
@@ -154,20 +157,19 @@ object AzoraProjectScaffolder {
         // The app package: an executable depending on core by relative path.
         val app = File(root, "packages/$appName")
         write(
-            File(app, "package.azon"),
+            File(app, "azora.azon"),
             """
             // The runnable package. `dependencies` is what tells the IDE where to
             // find the core package's sources, so its types, functions and macros
             // resolve across the workspace.
-            package: {
+            project: {
                 name: "$appName"
                 version: "0.1.0"
-                kind: "exe"
                 module: "$module.app"
-                entry: "src/main.az"
+                entry: "main.az"
                 src: "src"
             }
-            targets: [ "interpret" "native" ]
+            targets: [ "native" ]
             dependencies: {
                 $coreName: { path: "../$coreName" }
             }
@@ -193,12 +195,11 @@ object AzoraProjectScaffolder {
     private fun executableManifest(name: String, module: String) = """
         // Azora package manifest (AZON). Members are `key: value` pairs, one per
         // line — no commas needed.
-        package: {
+        project: {
             name: "$name"
             version: "0.1.0"
-            kind: "exe"
             module: "$module"
-            entry: "src/main.az"
+            entry: "main.az"
             src: "src"
         }
 
@@ -253,9 +254,13 @@ object AzoraProjectScaffolder {
         ## Build and run
 
         ```bash
-        azora run src/main.az      # run in the interpreter
-        azora test src             # run every test block
-        azora-build build --target native
+        azora build
+        azora test --strict
+        ${when (kind) {
+            AzoraProjectKind.EXECUTABLE -> "azora run"
+            AzoraProjectKind.WORKSPACE -> "azora run --project packages/$name-app"
+            AzoraProjectKind.LIBRARY -> "azora test --list"
+        }}
         ```
 
         The project is described by its AZON manifest; edit it to add targets or

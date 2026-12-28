@@ -198,6 +198,9 @@ private class AzoraNewProjectDialog : DialogWrapper(true) {
         if (projectName.isEmpty()) {
             return ValidationInfo("Project name must not be empty.", nameField)
         }
+        if (projectName in setOf(".", "..") || projectName.any { it == '/' || it == '\\' }) {
+            return ValidationInfo("Choose a project name without path separators.", nameField)
+        }
         if (projectLocation.isEmpty()) {
             return ValidationInfo("Project location must not be empty.", locationField)
         }

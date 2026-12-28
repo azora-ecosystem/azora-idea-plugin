@@ -150,12 +150,12 @@ class AzoraManifestReaderTest {
     }
 
     @Test
-    fun `prefers a workspace manifest over a package manifest at the same root`(@TempDir dir: Path) {
+    fun `prefers package manifest as the native compiler does`(@TempDir dir: Path) {
         val root = dir.toFile()
         File(root, "package.azon").writeText("""package: { name: "inner" }""")
         File(root, "workspace.azon").writeText("""workspace: { name: "outer" }""")
 
-        assertEquals("outer", AzoraManifestReader.read(root).name)
+        assertEquals("inner", AzoraManifestReader.read(root).name)
     }
 
     @Test

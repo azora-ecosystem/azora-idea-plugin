@@ -95,3 +95,11 @@ tasks.test {
     inputs.file(azlsJar)
     systemProperty("azora.test.azlsJar", azlsJar.absolutePath)
 }
+
+// CI supplies the native compiler independently from the JVM AZLS checkout.
+tasks.test {
+    providers.environmentVariable("AZORA_NATIVE_BIN").orNull?.let { path ->
+        inputs.file(path)
+        systemProperty("azora.test.native", file(path).absolutePath)
+    }
+}

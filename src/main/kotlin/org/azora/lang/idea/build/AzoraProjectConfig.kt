@@ -47,7 +47,7 @@ val VALID_TARGETS = setOf(
 )
 
 /** Manifest file names recognized at a project or package root, in priority order. */
-val MANIFEST_NAMES = listOf("workspace.azon", "package.azon", "project.azon", "azora.azon")
+val MANIFEST_NAMES = listOf("package.azon", "workspace.azon", "azora.azon", "project.azon")
 
 /** A dependency edge declared by a manifest. */
 data class AzoraDependency(
@@ -62,7 +62,7 @@ data class AzoraDependency(
      */
     val sourceRoot: File?
         get() = path?.let { root ->
-            val src = File(root, "src")
+            val src = File(root, AzoraManifestReader.read(root).src)
             if (src.isDirectory) src else root.takeIf { it.isDirectory }
         }
 }
@@ -90,7 +90,7 @@ data class AzoraManifest(
     val file: File? = null,
 ) {
     /** Whether this manifest describes a multi-package workspace. */
-    val isWorkspace: Boolean get() = members.isNotEmpty()
+    val isWorkspace: Boolean get() = kind == "workspace" || members.isNotEmpty()
 
     /** Whether this package produces a runnable binary. */
     val isExecutable: Boolean get() = kind != "lib" && kind != "workspace"
@@ -102,7 +102,7 @@ data class AzoraManifest(
     val entryFile: File?
         get() = root?.let { base ->
             val direct = File(base, entry)
-            if (direct.isFile) direct else File(File(base, src), entry).takeIf { it.isFile }
+            File(File(base, src), entry).takeIf { it.isFile } ?: direct.takeIf { it.isFile }
         }
 
     /** Targets that the toolchain actually supports, never empty. */
@@ -142,7 +142,7 @@ object AzoraManifestReader {
      */
     fun parseAzon(text: String, file: File? = null): AzoraManifest {
         val doc = AzonParser.parse(text)
-        val pkg = doc["package"] ?: doc["workspace"] ?: AzonValue.Obj(emptyMap())
+        val pkg = doc["workspace"] ?: doc["project"] ?: doc["package"] ?: AzonValue.Obj(emptyMap())
 
         fun str(key: String): String? = pkg[key]?.asString ?: doc[key]?.asString
 
@@ -164,7 +164,11 @@ object AzoraManifestReader {
         return AzoraManifest(
             name = str("name").orEmpty(),
             version = str("version").orEmpty(),
-            kind = str("kind") ?: str("type") ?: if (members.isNotEmpty()) "workspace" else "exe",
+            kind = when {
+                doc["workspace"] != null || members.isNotEmpty() -> "workspace"
+                doc["project"] != null -> "exe"
+                else -> str("kind") ?: str("type") ?: if (doc["package"] != null) "lib" else "exe"
+            },
             module = str("module").orEmpty(),
             entry = str("entry") ?: "main.az",
             src = str("src") ?: "src",
@@ -260,7 +264,7 @@ class AzoraProjectConfigService(private val project: Project) {
         EditorFactory.getInstance().eventMulticaster.addDocumentListener(object : DocumentListener {
             override fun documentChanged(event: DocumentEvent) {
                 val file = FileDocumentManager.getInstance().getFile(event.document) ?: return
-                if (isManifest(file.name)) {
+                if (isManifest(file.name) && project.basePath?.let { file.path.startsWith("$it/") } == true) {
                     needsSync = true
                     EditorNotifications.getInstance(project).updateAllNotifications()
                 }
@@ -296,6 +300,8 @@ class AzoraProjectConfigService(private val project: Project) {
         return targets.toList().ifEmpty { listOf("interpret") }
     }
 
+    fun dismissNotification() { needsSync = false }
+
     /** Re-reads the manifests and rebuilds the generated run configurations. */
     fun sync() {
         val basePath = project.basePath ?: return
@@ -306,7 +312,7 @@ class AzoraProjectConfigService(private val project: Project) {
             .filter { it != AzoraManifest.EMPTY }
         needsSync = false
 
-        if (manifest != AzoraManifest.EMPTY) createRunConfigurations()
+        createRunConfigurations()
     }
 
     /**
@@ -318,7 +324,7 @@ class AzoraProjectConfigService(private val project: Project) {
             if (manifest.isExecutable) add(manifest)
             addAll(memberManifests.filter { it.isExecutable })
         }
-        if (runnable.isEmpty()) return
+
 
         ApplicationManager.getApplication().invokeLater {
             if (project.isDisposed) return@invokeLater
@@ -327,8 +333,10 @@ class AzoraProjectConfigService(private val project: Project) {
                 val type = ConfigurationTypeUtil.findConfigurationType(AzoraConfigurationType::class.java)
                 val factory = type.configurationFactories[0]
 
+                val selected = runManager.selectedConfiguration
+                val restore = (selected?.configuration as? AzoraRunConfiguration)?.takeIf { it.generated }
                 runManager.allSettings
-                    .filter { it.type == type && it.name.startsWith(GENERATED_PREFIX) }
+                    .filter { (it.configuration as? AzoraRunConfiguration)?.generated == true }
                     .forEach { runManager.removeConfiguration(it) }
 
                 var first = true
@@ -338,12 +346,13 @@ class AzoraProjectConfigService(private val project: Project) {
                         val label = target.replaceFirstChar { it.uppercase() }
                         val rc = factory.createTemplateConfiguration(project) as AzoraRunConfiguration
                         rc.filePath = entry.absolutePath
+                        rc.generated = true
                         rc.target = target
                         rc.name = "$GENERATED_PREFIX${pkg.name.ifEmpty { entry.nameWithoutExtension }} [$label]"
 
                         val settings = runManager.createConfiguration(rc, factory)
                         runManager.addConfiguration(settings)
-                        if (first) {
+                        if (first && selected == null || restore?.filePath == rc.filePath && restore.target == target) {
                             runManager.selectedConfiguration = settings
                             first = false
                         }

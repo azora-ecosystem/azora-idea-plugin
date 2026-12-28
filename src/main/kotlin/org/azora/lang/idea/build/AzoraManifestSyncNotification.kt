@@ -56,11 +56,16 @@ class AzoraManifestSyncNotification : EditorNotificationProvider {
             panel.icon(AzoraIcons.AZORA)
             panel.text = "Azora manifest changed. Run configurations and indexed dependencies may be stale."
             panel.createActionLabel("Sync now") {
+                val manager = com.intellij.openapi.fileEditor.FileDocumentManager.getInstance()
+                manager.unsavedDocuments.filter { doc ->
+                    val changed = manager.getFile(doc) ?: return@filter false
+                    service.isManifest(changed.name) && project.basePath?.let { changed.path.startsWith("$it/") } == true
+                }.forEach(manager::saveDocument)
                 service.sync()
                 EditorNotifications.getInstance(project).updateAllNotifications()
             }
             panel.createActionLabel("Dismiss") {
-                service.sync()
+                service.dismissNotification()
                 EditorNotifications.getInstance(project).updateAllNotifications()
             }
             panel
