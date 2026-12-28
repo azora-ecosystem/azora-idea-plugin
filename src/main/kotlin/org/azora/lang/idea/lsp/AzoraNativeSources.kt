@@ -14,6 +14,9 @@ import java.nio.file.Files
 internal data class NativeInputs(
     val buffers: Map<File, CharSequence> = emptyMap(),
     val track: (File) -> Unit = {},
+    val cacheHomes: List<File> = listOfNotNull(
+        System.getenv("AZORA_HOME")?.let(::File), File(System.getProperty("user.home"), ".azora"),
+    ),
 )
 
 /**
@@ -26,6 +29,7 @@ internal class AzoraNativeSources(
     private val inputs: NativeInputs,
     private val current: () -> Boolean,
 ) {
+    private lateinit var resolver: NativePackageResolver
     private val packages = mutableMapOf<String, File>()
     private val visiting = mutableSetOf<File>()
     private var bytesLeft = 32L * 1024 * 1024
@@ -42,6 +46,7 @@ internal class AzoraNativeSources(
         val target = destination.resolve(active.name)
         target.writeText(text)
         copySources(directory, owner?.module.orEmpty(), active, owner?.entryFile?.canonicalFile)
+        resolver = NativePackageResolver(owner?.root ?: directory, inputs)
         if (owner != null) {
             visiting.add(requireNotNull(owner.root))
             visitDependencies(owner)
@@ -66,10 +71,11 @@ internal class AzoraNativeSources(
         return dir
     }
 
-    private fun visitDependencies(owner: AzoraManifest) {
+    private fun visitDependencies(owner: AzoraManifest, origin: NativePackageLocation? = null) {
         for (edge in owner.dependencies) {
             checkBudget()
-            val root = edge.path?.canonicalFile ?: throw IOException("Unresolved dependency")
+            val location = resolver.resolve(edge, origin)
+            val root = location.root
             if (root in visiting || visiting.size >= 96) throw IOException("Invalid dependency chain")
             val previous = packages.putIfAbsent(edge.name, root)
             if (previous != null) {
@@ -79,7 +85,7 @@ internal class AzoraNativeSources(
             val pkg = readManifest(root)
             if (pkg.name != edge.name || pkg.isWorkspace) throw IOException("Wrong package")
             visiting.add(root)
-            visitDependencies(pkg)
+            visitDependencies(pkg, location)
             visiting.remove(root)
             copySources(sourceDirectory(pkg), pkg.module)
         }

@@ -46,6 +46,8 @@ data class AzoraDependency(
     /** The dependency root, resolved against the declaring manifest's directory. */
     val path: File?,
     val version: String? = null,
+    val git: String? = null,
+    val reference: String = "default",
 ) {
     /**
      * The directory to index for this dependency's Azora sources: its `src/`
@@ -147,6 +149,10 @@ object AzoraManifestReader {
                     name = name,
                     path = declaredPath?.let { resolve(file, it) },
                     version = value["version"]?.asString,
+                    git = value["git"]?.asString,
+                    reference = listOf("rev", "tag", "branch").firstNotNullOfOrNull { key ->
+                        value[key]?.asString?.let { "$key:$it" }
+                    } ?: "default",
                 )
             }
 

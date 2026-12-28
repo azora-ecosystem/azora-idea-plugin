@@ -354,7 +354,11 @@ class AzoraLspService(private val project: Project) : Disposable {
                 val file = File(java.net.URI(state.uri))
                 val snapshots = opened.snapshots().filter { it.uri.startsWith("file:") && it !== state }
                 val buffers = snapshots.associate { File(java.net.URI(it.uri)).canonicalFile to it.text }
-                val inputs = NativeInputs(buffers, job.inputs::add)
+                val inputs = NativeInputs(
+                    buffers, job.inputs::add,
+                    listOfNotNull(System.getenv("AZORA_HOME")?.let(::File), File(sdk.sdkPath()),
+                        File(System.getProperty("user.home"), ".azora")).distinct(),
+                )
                 val result = AzoraNativeAnalysis.analyze(binary, file, state.text.toString(), state.version, inputs, ::current)
                 synchronized(opened) {
                     if (!current()) return@execute
