@@ -82,7 +82,7 @@
         <typedHandler implementation="org.azora.lang.idea.completion.AzoraCompletionAutoPopup"/>
 
         <liveTemplateContext
-            contextId="Azora"
+            contextId="AZORA"
             implementation="org.azora.lang.idea.completion.AzoraTemplateContextType"/>
 
         <defaultLiveTemplates file="/liveTemplates/Azora.xml"/>

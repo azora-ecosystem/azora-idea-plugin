@@ -689,4 +689,12 @@ class AzoraSemanticModelTest {
         val keyword = tokens.first { it.type == AzoraTokenTypes.DECLARATION_KEYWORD }
         assertNull(classified[keyword.start])
     }
+    @Test
+    fun nativeReceiverDeclarations() {
+        for (prefix in listOf("&.", "!.", "Point&.", "(context: Point!).", ".")) {
+            assertEquals(AzoraSyntaxHighlighter.FUNCTION_DECLARATION,
+                keyFor("func ${prefix}distance(): Int = 0", "distance"), prefix)
+        }
+        assertEquals(AzoraSyntaxHighlighter.FUNCTION_DECLARATION, keyFor("func<T> identity(x: T): T = x", "identity"))
+    }
 }

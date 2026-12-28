@@ -751,7 +751,7 @@ class AzoraSymbolService(private val project: Project? = null) {
         runCatching { AzoraSdkSettings.getInstance().sdkPath() }.getOrNull()?.let { sdk ->
             val base = File(sdk)
             listOf(base, File(base, "std"), File(base, "lib/std"), File(base, "src/std"), File(base, "Internal/Std"))
-                .firstOrNull { it.isDirectory && (File(it, "STDLIB_VERSION").isFile || it.name == "Std") }
+                .firstOrNull { it.isDirectory && (File(it, "STDLIB_VERSION").isFile || it.name == "Std" || File(it, "core.az").isFile && it.name == "std") }
                 ?.let(roots::add)
         }
         project?.let { p ->
@@ -759,7 +759,7 @@ class AzoraSymbolService(private val project: Project? = null) {
                 var directory: File? = base
                 while (directory != null) {
                     val current = directory
-                    val marker = listOf("workspace.azon", "package.azon", "azora.toml")
+                    val marker = listOf("workspace.azon", "package.azon", "azora.azon", "azora.toml")
                         .any { File(current, it).isFile }
                     if (marker) {
                         File(current, "std").takeIf { it.isDirectory }?.let(roots::add)
@@ -1323,8 +1323,27 @@ class AzoraSymbolService(private val project: Project? = null) {
         val exposed = trimmed.startsWith("exposed ")
         val afterKeyword = stripModifiers(trimmed).removePrefix("func")
         val afterFunc = skipGenericParams(afterKeyword).trimStart()
-        val name = afterFunc.takeWhile { it.isLetterOrDigit() || it == '_' || it == '$' }
+        val name = receiverMemberName(afterFunc)
         return name to exposed
+    }
+
+    /** E.g. &.get, !.put, List<T>&.first and (builder: Builder!).yield. */
+    private fun receiverMemberName(header: String): String {
+        val text = header.trimStart()
+        val afterContext = if (text.startsWith('(')) {
+            val end = matchingDelimiter(text, 0, '(', ')') ?: return ""
+            text.substring(end + 1).trimStart()
+        } else text
+        val head = afterContext.takeWhile { it !in "([:={ " }
+        return head.substringAfterLast('.').takeWhile { it.isLetterOrDigit() || it == '_' || it == '$' }
+    }
+
+    private fun parameterList(line: String): Int {
+        val first = line.indexOf('(')
+        if (first < 0) return first
+        val close = matchingDelimiter(line, first, '(', ')') ?: return first
+        if (!line.substring(close + 1).trimStart().startsWith('.')) return first
+        return line.indexOf('(', close + 1)
     }
 
     /**
@@ -1350,7 +1369,7 @@ class AzoraSymbolService(private val project: Project? = null) {
      * @return the list of (name, type) pairs, where type may be `null`.
      */
     private fun extractParams(line: String): List<Pair<String, String?>> {
-        val open = line.indexOf('(')
+        val open = parameterList(line)
         val close = if (open >= 0) matchingDelimiter(line, open, '(', ')') else null
         if (open < 0 || close == null) return emptyList()
 
@@ -1430,7 +1449,7 @@ class AzoraSymbolService(private val project: Project? = null) {
      * @return the return type string, or `null` if none is declared.
      */
     private fun extractReturnType(line: String): String? {
-        val open = line.indexOf('(')
+        val open = parameterList(line)
         val close = if (open >= 0) matchingDelimiter(line, open, '(', ')') else null
         if (close == null) return null
         val afterParen = line.substring(close + 1)
@@ -1748,14 +1767,13 @@ class AzoraSymbolService(private val project: Project? = null) {
                         )
                     }
                     memberTrimmed.startsWith("prop ") -> {
-                        val name = memberTrimmed.removePrefix("prop ")
-                            .substringBefore("<").substringBefore("[").substringBefore(":").substringBefore("{").trim()
+                        val name = receiverMemberName(memberTrimmed.removePrefix("prop "))
                         val returnType = extractReturnType(memberTrimmed) ?: extractTypeAnnotation(memberTrimmed.substringAfter("prop "))
                         methods.add(SymbolInfo(name, SymbolKind.PROPERTY, type = returnType, line = j + 1, offset = sourceOffsetOfLine(lines, j) + identifierOffsetInLine(l, name), filePath = filePath, genericParams = extractGenericParams(memberTrimmed, name), documentation = extractDocComment(lines, j), isDeprecated = isDeprecatedAt(lines, j)))
                     }
                     memberTrimmed.startsWith("oper") -> {
                         val spelling = memberTrimmed.removePrefix("oper").substringBefore("[").substringBefore("(").substringBefore("{").trim()
-                        val op = "oper$spelling"
+                        val op = "oper${spelling.substringBefore(' ')}"
                         methods.add(SymbolInfo(op, SymbolKind.OPERATOR, line = j + 1, offset = sourceOffsetOfLine(lines, j) + identifierOffsetInLine(l, "oper"), filePath = filePath, documentation = extractDocComment(lines, j), isDeprecated = isDeprecatedAt(lines, j)))
                     }
                     memberTrimmed.startsWith("ctor") -> {

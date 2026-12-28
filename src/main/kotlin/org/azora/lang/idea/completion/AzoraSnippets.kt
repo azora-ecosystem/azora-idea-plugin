@@ -52,10 +52,10 @@ object AzoraSnippets {
         AzoraSnippet("annot", "Annotation declaration", "annot @Name for .Pack {\n    fin value: Type\n}"),
         AzoraSnippet("graph", "Dependency graph", "graph Name {\n    solo Service()\n}"),
         AzoraSnippet("typealias", "Type alias", "typealias Name = Type"),
-        AzoraSnippet("prop", "Computed property", "prop name[self: Self&]: Type = value"),
-        AzoraSnippet("ctor", "Constructor", "ctor[self: Self!](value: Type) {\n    self.field = value\n}"),
-        AzoraSnippet("reactctor", "Reactive constructor", "react ctor[self: Self!, anchor: Anchor&](value: Type): Entity {\n    return anchor.pass.create(value)\n}"),
-        AzoraSnippet("oper", "Operator overload", "oper+ [self: Self&](other: Self&): Self {\n    return self\n}"),
+        AzoraSnippet("prop", "Computed property", "prop &.name: Type = value"),
+        AzoraSnippet("ctor", "Constructor", "ctor .(value: Type) {\n    self.field = value\n}"),
+        AzoraSnippet("reactctor", "Reactive constructor", "react ctor (anchor: Anchor&).(value: Type): Entity {\n    return anchor.pass.create(value)\n}"),
+        AzoraSnippet("oper", "Operator overload", "oper+ &.(other: Self&): Self {\n    return self\n}"),
 
         // Modules and scopes
         AzoraSnippet("module", "Module declaration", "module app.name"),
@@ -91,9 +91,9 @@ object AzoraSnippets {
         AzoraSnippet("unsafe", "Unsafe block", "unsafe {\n    \n}"),
 
         // Contracts and tests
-        AzoraSnippet("contract", "Function with contracts", "func name(param: Type): ReturnType\nin {\n    assert condition { \"precondition\" }\n} out { result ->\n    assert condition { \"postcondition\" }\n} scope {\n    return value\n}"),
+        AzoraSnippet("contract", "Function with contracts", "func name(param: Type): ReturnType\nin {\n    assert condition panic \"precondition\"\n} out {\n    assert condition panic \"postcondition\"\n} scope {\n    return value\n}"),
         AzoraSnippet("test", "Test block", "test \"description\" {\n    \n}"),
-        AzoraSnippet("assert", "Assertion", "assert condition { \"message\" }"),
+        AzoraSnippet("assert", "Assertion", "assert condition panic \"message\""),
         AzoraSnippet("query", "ECS query type", "@query [Transform!, Velocity&] @with Player @without Disabled"),
     )
 }

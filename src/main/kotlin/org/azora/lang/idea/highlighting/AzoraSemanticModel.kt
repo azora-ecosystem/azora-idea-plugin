@@ -471,7 +471,7 @@ object AzoraSemanticModel {
                 "annot" -> decoratorNameAfter(tokens, i)?.let { decoratorDeclarations.add(it) }
                 in FUNCTION_DECL_KEYWORDS -> callableNameAfter(tokens, i)?.let { callableHeads.add(i to it) }
                 "ctor", "dtor", "oper" -> anonymousCallableHeads.add(i)
-                "prop" -> declarationNameAfter(tokens, i)?.let { propertyHeads.add(i to it) }
+                "prop" -> receiverMemberAfter(tokens, i)?.let { propertyHeads.add(i to it) }
                 in BINDING_KEYWORDS -> declarationNameAfter(tokens, i)?.let { bindingHeads.add(i to it) }
             }
         }
@@ -599,9 +599,26 @@ object AzoraSemanticModel {
         return declarationNameAfter(tokens, at)
     }
 
-    /** Finds a function name, whose optional `<...>` follows the name. */
+    /** Skip the leading generic and receiver parts of a native declaration. */
+    private fun receiverMemberAfter(tokens: List<AzoraToken>, head: Int): Int? {
+        fun next(i: Int) = nextMeaningful(tokens, i, sameLine = false)
+        val start = next(head) ?: return null
+        val first = skipGenericHeader(tokens, start) ?: return null
+        var cursor = first
+        if (tokens[cursor].type == AzoraTokenTypes.L_PAREN) {
+            cursor = matchingDelimiter(tokens, cursor, AzoraTokenTypes.L_PAREN, AzoraTokenTypes.R_PAREN)
+                ?.let(::next) ?: return null
+        } else if (tokens[cursor].type == AzoraTokenTypes.IDENTIFIER) {
+            cursor = next(cursor)?.let { skipGenericHeader(tokens, it) } ?: return first
+        }
+        if (tokens[cursor].text in setOf("&", "!")) cursor = next(cursor) ?: return null
+        val name = if (tokens[cursor].text == ".") next(cursor) ?: return null else first
+        return name.takeIf { tokens[it].type == AzoraTokenTypes.IDENTIFIER ||
+            tokens[it].text in AzoraLanguageFacts.nameCapableKeywords }
+    }
+
     private fun callableNameAfter(tokens: List<AzoraToken>, head: Int): Int? {
-        val name = declarationNameAfter(tokens, head) ?: return null
+        val name = receiverMemberAfter(tokens, head) ?: return null
         var cursor = nextMeaningful(tokens, name, sameLine = false) ?: return name
         if (isOperator(tokens[cursor], "<")) {
             cursor = skipGenericHeader(tokens, cursor) ?: return name
