@@ -5,7 +5,6 @@
 package org.azora.lang.idea.lsp
 
 import com.google.gson.JsonParser
-import org.azora.lang.idea.build.AzoraManifestReader
 import org.eclipse.lsp4j.Diagnostic
 import org.eclipse.lsp4j.DiagnosticSeverity
 import org.eclipse.lsp4j.Position
@@ -20,38 +19,17 @@ internal object AzoraNativeAnalysis {
     private const val MAX_BYTES = 8L * 1024 * 1024
 
     /** Null leaves diagnostics to AZLS. An empty list is a valid clean native result. */
-    fun analyze(binary: File, file: File, text: String, version: Int, current: () -> Boolean): List<Diagnostic>? {
+    fun analyze(
+        binary: File, file: File, text: String, version: Int,
+        inputs: NativeInputs = NativeInputs(), current: () -> Boolean,
+    ): List<Diagnostic>? {
         if (!current() || text.length > MAX_BYTES || !file.isFile) return null
         return try {
-            val root = generateSequence(file.parentFile) { it.parentFile }
-                .firstOrNull { AzoraManifestReader.findManifest(it) != null }
-            val pkg = root?.let(AzoraManifestReader::read)
-            // Standalone analyze does not resolve a package graph or Engine imports.
-            if (!pkg?.dependencies.isNullOrEmpty() || engineImport.containsMatchIn(text)) return null
-            val folder = pkg?.root?.resolve(pkg.src)?.normalize()?.takeIf {
-                it.startsWith(root) && file.startsWith(it)
-            } ?: file.parentFile
-            if (Files.isSymbolicLink(folder.toPath())) return null
-            val scratch = Files.createTempDirectory("azora-analysis-").toFile()
+            val scratch = Files.createTempDirectory("azora-analysis-").toFile().canonicalFile
             try {
-                val target = scratch.resolve("src").resolve(file.relativeTo(folder).path)
-                target.parentFile.mkdirs()
-                target.writeText(text)
-                // Never put a second copy of this declaration in the user's source tree.
-                var remaining = MAX_BYTES
-                var count = 0
-                val tree = folder.walkTopDown().maxDepth(32).onEnter {
-                    it != scratch && !Files.isSymbolicLink(it.toPath()) && (it == folder || !it.name.startsWith('.') &&
-                        it.name !in setOf("build", "dist", "vendor", "node_modules"))
-                }
-                for (other in tree) {
-                    if (++count > 2048 || !current()) return null
-                    if (other == file || other.name == "main.az" || other.extension != "az" ||
-                        Files.isSymbolicLink(other.toPath()) || !other.isFile) continue
-                    remaining -= other.length()
-                    if (remaining < 0) return null
-                    other.copyTo(scratch.resolve("src").resolve(other.relativeTo(folder).path))
-                }
+                val sources = AzoraNativeSources(scratch.resolve("sources"), inputs, current)
+                val target = sources.prepare(file, text)
+                if (!current()) return null
                 val output = scratch.resolve("diagnostics.json")
                 val process = ProcessBuilder(binary.absolutePath, "analyze", target.absolutePath, "--version=$version")
                     .directory(scratch).redirectOutput(output).redirectError(ProcessBuilder.Redirect.DISCARD).start()
@@ -76,8 +54,6 @@ internal object AzoraNativeAnalysis {
         }
     }
 
-    private val engineImport = Regex("""(?m)^\s*import\s+engine\b""")
-
     fun decode(json: String, path: String, text: String, version: Int): List<Diagnostic>? {
         try {
             val response = JsonParser.parseString(json).asJsonObject
@@ -93,7 +69,8 @@ internal object AzoraNativeAnalysis {
             val result = mutableListOf<Diagnostic>()
             for (entry in response["diagnostics"]?.asJsonArray ?: return null) {
                 val item = entry.asJsonObject
-                if (item["source"]?.asString != path) return null
+                val source = item["source"]?.asString ?: return null
+                if (source != path) continue
                 val start = item["start"]?.asInt ?: return null
                 val end = item["end"]?.asInt ?: return null
                 if (start !in 0..text.length || end !in start..text.length) return null
@@ -110,6 +87,8 @@ internal object AzoraNativeAnalysis {
                 diagnostic.setCode(item["code"]?.asString ?: return null)
                 result.add(diagnostic)
             }
+            // A response containing only foreign spans cannot certify a clean editor buffer.
+            if (result.isEmpty() && response["diagnostics"].asJsonArray.size() != 0) return null
             return result
         } catch (_: RuntimeException) {
             return null // Unrecognized response from a different SDK.

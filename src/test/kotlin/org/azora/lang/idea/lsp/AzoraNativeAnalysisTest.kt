@@ -69,7 +69,7 @@ class AzoraNativeAnalysisTest {
         assertNull(AzoraNativeAnalysis.analyze(compiler, file, text, 43) { false })
     }
 
-    @Test fun externalDependenciesStayWithWorkspaceServer(@TempDir root: File) {
+    @Test fun missingDependencyLeavesWorkspaceServerInCharge(@TempDir root: File) {
         val file = root.resolve("main.az").apply { createNewFile() }
         root.resolve("azora.azon").writeText("""project: {name: "app"} dependencies: {core: {path: "../core"}}""")
         assertNull(AzoraNativeAnalysis.analyze(File("unused"), file, "", 1) { true })

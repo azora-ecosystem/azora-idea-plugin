@@ -28,6 +28,8 @@ import com.intellij.openapi.fileEditor.FileDocumentManager
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.vfs.VirtualFile
 import com.intellij.openapi.vfs.VirtualFileManager
+import com.intellij.openapi.vfs.newvfs.BulkFileListener
+import com.intellij.openapi.vfs.newvfs.events.VFileEvent
 import com.intellij.psi.PsiManager
 import com.intellij.util.concurrency.AppExecutorUtil
 import org.azora.lang.idea.project.AzoraSdkSettings
@@ -93,6 +95,7 @@ class AzoraLspService(private val project: Project) : Disposable {
     private val disposed = AtomicBoolean(false)
     private val restarts = AtomicInteger(0)
     private val opened = AzoraDocuments()
+    private val nativeJobs = ConcurrentHashMap<String, NativeJob>()
     private val nativeDiagnostics = ConcurrentHashMap<String, PublishedSnapshot>()
     private val diagnostics = ConcurrentHashMap<String, PublishedSnapshot>()
     private val actions = ConcurrentHashMap<String, ActionSnapshot>()
@@ -111,6 +114,23 @@ class AzoraLspService(private val project: Project) : Disposable {
                 }
             },
             this,
+        )
+        ApplicationManager.getApplication().messageBus.connect(this).subscribe(
+            VirtualFileManager.VFS_CHANGES,
+            object : BulkFileListener {
+                override fun after(events: List<VFileEvent>) {
+                    val paths = events.mapNotNull { event ->
+                        val file = File(event.path)
+                        file.takeIf { it.extension in setOf("az", "azon") || it.name == "azora.lock" }
+                    }
+                    if (paths.isNotEmpty()) synchronized(opened) {
+                        nativeJobs.forEach { (uri, job) ->
+                            if (paths.any { path -> job.inputs.any { path.startsWith(it) } })
+                                opened[uri]?.let(::scheduleNative)
+                        }
+                    }
+                }
+            },
         )
         ApplicationManager.getApplication().executeOnPooledThread(::start)
     }
@@ -182,6 +202,8 @@ class AzoraLspService(private val project: Project) : Disposable {
 
     fun close(file: VirtualFile) = synchronized(opened) {
         val state = opened.remove(uri(file)) ?: return@synchronized
+        nativeJobs.remove(state.uri)
+        refreshDependents(state.uri)
         nativeDiagnostics.remove(state.uri)
         diagnostics.remove(state.uri)
         actions.remove(state.uri)
@@ -300,23 +322,53 @@ class AzoraLspService(private val project: Project) : Disposable {
         actions.remove(uri)
         semanticTokens.remove(uri)
         scheduleNative(state)
+        if (!first) refreshDependents(uri)
         if (server != null) publishDocument(server, state, first)
+    }
+
+    private class NativeJob {
+        val inputs = ConcurrentHashMap.newKeySet<File>()
+    }
+
+    private fun refreshDependents(changed: String) {
+        if (!changed.startsWith("file:")) return
+        val path = File(java.net.URI(changed))
+        nativeJobs.forEach { (uri, job) ->
+            if (uri != changed && job.inputs.any { path.startsWith(it) }) {
+                opened[uri]?.let(::scheduleNative)
+            }
+        }
     }
 
     private fun scheduleNative(state: OpenDocument) {
         if (!state.uri.startsWith("file:")) return
-        fun current() = !disposed.get() && opened[state.uri] === state
+        val job = NativeJob()
+        nativeJobs[state.uri] = job
+        fun current() = !disposed.get() && opened[state.uri] === state && nativeJobs[state.uri] === job
         AppExecutorUtil.getAppScheduledExecutorService().schedule({
             if (!current()) return@schedule
-            val binary = AzoraSdkSettings.getInstance().compiler() ?: return@schedule
-            val file = File(java.net.URI(state.uri))
-            val result = AzoraNativeAnalysis.analyze(binary, file, state.text.toString(), state.version, ::current)
-                ?: return@schedule
-            synchronized(opened) {
-                if (!current()) return@schedule
-                nativeDiagnostics[state.uri] = PublishedSnapshot(state.version, result)
+            nativeWorkers.execute {
+                if (!current()) return@execute
+                val sdk = AzoraSdkSettings.getInstance()
+                val binary = sdk.compiler() ?: return@execute
+                val file = File(java.net.URI(state.uri))
+                val snapshots = opened.snapshots().filter { it.uri.startsWith("file:") && it !== state }
+                val buffers = snapshots.associate { File(java.net.URI(it.uri)).canonicalFile to it.text }
+                val inputs = NativeInputs(buffers, job.inputs::add)
+                val result = AzoraNativeAnalysis.analyze(binary, file, state.text.toString(), state.version, inputs, ::current)
+                synchronized(opened) {
+                    if (!current()) return@execute
+                    if (snapshots.any { snapshot ->
+                            opened[snapshot.uri] !== snapshot && job.inputs.any { File(java.net.URI(snapshot.uri)).startsWith(it) }
+                        }) {
+                        scheduleNative(state)
+                        return@execute
+                    }
+                    if (result == null) nativeDiagnostics.remove(state.uri)
+                    else nativeDiagnostics[state.uri] = PublishedSnapshot(state.version, result)
+                }
+                restartDaemon(state.uri)
             }
-            restartDaemon(state.uri)
         }, 350, TimeUnit.MILLISECONDS)
     }
 
@@ -517,6 +569,7 @@ class AzoraLspService(private val project: Project) : Disposable {
         runCatching { remote?.exit() }
         process?.destroy()
         opened.clear()
+        nativeJobs.clear()
         nativeDiagnostics.clear()
         diagnostics.clear()
         actions.clear()
@@ -574,6 +627,7 @@ class AzoraLspService(private val project: Project) : Disposable {
     private data class TokenSnapshot(val version: Int, val byLine: Map<Int, List<LspSemanticToken>>)
 
     companion object {
+        private val nativeWorkers = AppExecutorUtil.createBoundedApplicationPoolExecutor("Azora native diagnostics", 2)
         private const val REQUEST_TIMEOUT_MS = 900L
         private const val MAX_RESTARTS = 3
         private const val PLUGIN_PROTOCOL_VERSION = "1"

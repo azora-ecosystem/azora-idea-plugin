@@ -16,6 +16,7 @@ internal class AzoraDocuments {
     fun containsKey(uri: String) = files.containsKey(uri)
     fun remove(uri: String) = files.remove(uri)
     fun clear() = files.clear()
+    fun snapshots(): List<OpenDocument> = files.values.toList()
 
     fun update(uri: String, document: Document): OpenDocument? {
         val stamp = document.modificationStamp
