@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.3
+
+- Analyze local editor snapshots with the native Azora SDK and fall back to bundled AZLS for dependency graphs. Restore open documents after AZLS restarts and discard stale replies.
+- Select an SDK in Settings, run native projects without a shell, enable hot reload, and run tests using the interpreter, LLVM or WebAssembly. Test gutter actions filter by name.
+- Generate projects, packages and workspaces that build with the native SDK. Keep manual run configurations on sync.
+- Index receiver methods and properties, update live templates, and support JSON objects, hash comments and Unicode escapes in AZON.
+- Test against pinned native and JVM toolchains in CI.
+
 ## 0.1.2
 
 - The new Azora mark for the plugin and for `.az` / `.azon` file icons, as SVG with light and dark variants.

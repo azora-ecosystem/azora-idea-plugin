@@ -5,7 +5,7 @@
 <h1 align="center">Azora Language Plugin for JetBrains IDEs</h1>
 
 <p align="center">
-  Official IDE plugin bringing full <a href="https://azoralang.org">Azora</a> language support to
+  Official IDE plugin bringing <a href="https://azoralang.org">Azora</a> language support to
   <a href="https://www.jetbrains.com/idea/">IntelliJ IDEA</a> and
   <a href="https://developer.android.com/studio">Android Studio</a>.
 </p>
@@ -37,11 +37,12 @@
 
 - **Completion** that follows context: real members after `.` and `::`, project declarations, and keywords only once you start a word.
 - **Live templates** for current declaration forms (`func`, `react func`, `react ctor`, `pack`, `spec`, `annot`, `macro`, `test`, …).
-- **Go-to-declaration**, **quick documentation**, semantic tokens, and diagnostics
-  all come from the same versioned AZLS source snapshot.
-- **Compiler-owned diagnostics** are underlined on their exact LSP ranges. Quick
-  fixes are resolved and applied only when their document version still matches.
-- **AZLS runs out of process.** The plugin ships the compiler-matched AZLS and standard-library sources
+- **Go-to-declaration**, **quick documentation**, and semantic tokens
+  come from the same versioned AZLS source snapshot.
+- **Native diagnostics** use the configured SDK's protocol 1 analyzer on isolated snapshots, including unsaved edits.
+  For dependency graphs, Engine imports, large source trees or an unavailable compiler, the bundled AZLS supplies diagnostics.
+  Matching quick fixes require the current document version.
+- **AZLS runs out of process.** The plugin ships a pinned JVM AZLS and standard-library sources
   for completion, diagnostics, and navigation.
 - **Structure view**, **folding**, **brace matching**, **commenting**, and **indentation**.
 
@@ -54,6 +55,15 @@
 - **Run gutter icons** on `func main` (including `async`/`react` forms) and every `test` block, plus one run configuration per target
   declared in your manifests.
 
+### Run and test
+
+- Set **Settings | Languages & Frameworks | Azora** to your installed SDK or compiler checkout.
+- Choose **interpret**, **native** or **web-wasm**. Native projects use `azora run --project`.
+  Standalone native programs and WebAssembly programs use watch mode. Stop them in the Run tool window.
+  LLVM needs a working Clang toolchain and WebAssembly uses Node.js.
+- Choose **Test blocks** to run with `--strict`. The test gutter passes the quoted test name
+  to `--filter`. The compiler matches substrings, so overlapping names can select multiple tests.
+
 ## Requirements
 
 - [IntelliJ IDEA](https://www.jetbrains.com/idea/) 2025.3+ or [Android Studio](https://developer.android.com/studio) based on platform build 253 or later
@@ -61,6 +71,12 @@
 - Azora language 0.1
 
 ## Release notes
+
+### 0.1.3
+
+- Adds native SDK diagnostics, filtered tests, hot reload, and SDK settings for existing projects.
+- Restores editor documents when AZLS reconnects and handles current receiver declarations and AZON syntax.
+- Checks all three project templates with the native compiler in CI.
 
 ### 0.1.1
 
@@ -86,16 +102,19 @@
 ### From source
 
 ```bash
-git clone https://github.com/azoralabs/azora-lang.git
-git clone https://github.com/azoralabs/azora-idea-plugin.git
-git -C azora-lang checkout 568c55fc8c572b8bb88fb78e07d55d0a18e848eb
-(cd azora-lang && ./gradlew :azls:fatJar)
+git clone https://github.com/azora-ecosystem/azora-idea-plugin.git
 cd azora-idea-plugin
-./gradlew build
+git clone https://github.com/azora-ecosystem/azora-lang.git .azora-compiler
+git -C .azora-compiler checkout 568c55fc8c572b8bb88fb78e07d55d0a18e848eb
+(cd .azora-compiler && ./gradlew :azls:fatJar)
+git -C .azora-compiler worktree add --detach ../.azora-native 6ba479ae86da1dafa34f2779dc6bde7d01fa1108
+make -C .azora-native -j 4 BUILD=release
+AZORA_NATIVE_BIN="$PWD/.azora-native/build/release/azora" ./gradlew build buildPlugin verifyPluginStructure
 ```
 
-The built plugin zip will be in `build/distributions/`. Install it via **Settings > Plugins > Install Plugin from Disk**.
-Set `AZORA_COMPILER_DIR` to use a compiler checkout at another path.
+The plugin zip is in `build/distributions/`. Install via **Settings | Plugins | Install Plugin from Disk**.
+`AZORA_COMPILER_DIR` overrides the JVM AZLS checkout. The native SDK is separate.
+The integration tests also detect `../azora-lang/build/release/azora` and skip native-only cases if no binary is available.
 
 ## Getting Started
 
@@ -114,7 +133,7 @@ A single package:
 
 ```
 my-project/
-  package.azon         # name, version, kind, entry, targets, dependencies
+  azora.azon           # project name, entry relative to src, targets, dependencies
   src/
     main.az            # entry point
 ```
@@ -129,7 +148,7 @@ my-workspace/
       package.azon     # kind: "lib"
       src/core.az
     my-app/
-      package.azon     # kind: "exe", depends on ../my-core
+      azora.azon       # project, depends on ../my-core
       src/main.az
 ```
 

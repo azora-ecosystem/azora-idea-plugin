@@ -5,7 +5,7 @@ plugins {
 }
 
 group = "org.azora.lang"
-version = providers.gradleProperty("azoraPluginVersion").getOrElse("0.1.2")
+version = providers.gradleProperty("azoraPluginVersion").getOrElse("0.1.3")
 
 repositories {
     mavenCentral()
@@ -54,6 +54,10 @@ intellijPlatform {
         }
         changeNotes = """
             <ul>
+                <li>Use native SDK diagnostics on local source snapshots and restore open files after AZLS restarts.</li>
+                <li>Run filtered tests, use LLVM and WebAssembly hot reload, and select the SDK in Settings.</li>
+                <li>Generate native projects and workspaces, recognize receiver methods, and expand current live templates.</li>
+                <li>Read braced AZON objects, hash comments and Unicode escapes.</li>
                 <li>The new Azora mark: plugin icon and file icons, drawn as vectors for light and dark themes.</li>
                 <li>Bundled AZLS understands <code>.Start, else -&gt;</code> arms, <code>try then</code> / <code>catch then</code>, <code>inline for &hellip; then</code>, <code>return for</code>, <code>::name</code> statics of the expected type, and comma-free values one per line in calls and collection literals.</li>
             </ul>
@@ -72,7 +76,7 @@ tasks {
 }
 
 // Release CI builds this artifact from the pinned compiler checkout before Gradle runs.
-val compilerDir = file(providers.environmentVariable("AZORA_COMPILER_DIR").orElse("../azora-lang").get())
+val compilerDir = file(providers.environmentVariable("AZORA_COMPILER_DIR").orElse(".azora-compiler").get())
 val azlsJar = compilerDir.resolve("azls/build/libs/azls-all.jar")
 
 tasks.withType<org.jetbrains.intellij.platform.gradle.tasks.PrepareSandboxTask>().configureEach {
@@ -94,12 +98,12 @@ tasks.buildPlugin {
 tasks.test {
     inputs.file(azlsJar)
     systemProperty("azora.test.azlsJar", azlsJar.absolutePath)
-}
 
-// CI supplies the native compiler independently from the JVM AZLS checkout.
-tasks.test {
-    providers.environmentVariable("AZORA_NATIVE_BIN").orNull?.let { path ->
-        inputs.file(path)
-        systemProperty("azora.test.native", file(path).absolutePath)
+    // CI supplies the native compiler independently from the JVM AZLS checkout.
+    val native = providers.environmentVariable("AZORA_NATIVE_BIN").orNull?.let { file(it) }
+        ?: file("../azora-lang/build/release/azora").takeIf { it.isFile }
+    if (native != null) {
+        inputs.file(native)
+        systemProperty("azora.test.native", native.absolutePath)
     }
 }

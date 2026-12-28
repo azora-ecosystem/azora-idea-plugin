@@ -1,19 +1,18 @@
 <idea-plugin>
     <id>org.azora.lang.idea</id>
     <name>Azora Language</name>
-    <version>0.1.1</version>
     <vendor email="support@azora.dev" url="https://azora.dev">AzoraLabs</vendor>
     <description><![CDATA[
-        Full language support for the <b>Azora</b> programming language (0.1).
+        Editor and project support for the <b>Azora</b> programming language (0.1).
 
         <ul>
             <li>Syntax highlighting in Azora's own palette — shared with the Azora code playground — with bold keywords, purple macros, colored string interpolation, and highlighted smart casts</li>
             <li>Macros and annotations are discovered from current <code>macro @name</code> and <code>annot Name</code> declarations in your project, SDK, and dependencies</li>
             <li>Context-aware completion: real members after <code>.</code> and <code>::</code>, real module paths in imports, a type's fields in its constructor call</li>
-            <li>Live templates for every Azora declaration form</li>
+            <li>Live templates for functions, methods, constructors, properties, tests and assertions</li>
             <li>Go-to-declaration and quick documentation that resolve symbols by scope and use-site context, including local shadowing, members, imports, stdlib, and dependencies</li>
-            <li>Compiler-owned diagnostics, precise source ranges, semantic tokens, completion, hover, navigation, and version-checked quick fixes delivered by the external AZLS process bundled with the plugin</li>
-            <li>Run gutter icons on current <code>func main</code> forms and every <code>test</code></li>
+            <li>Native SDK diagnostics for local sources, with semantic tokens, completion, hover, navigation and version-checked quick fixes from bundled AZLS</li>
+            <li>Hot reload, filtered tests, and run gutter icons on current <code>func main</code> forms and every <code>test</code></li>
             <li><code>.azon</code> manifest and data support with validation, automatic indentation, code-style settings, and Reformat Code, plus executable, library, and multi-module workspace project templates</li>
             <li>Brace matching, folding, structure view, commenting, and Azora/AZON indentation</li>
         </ul>

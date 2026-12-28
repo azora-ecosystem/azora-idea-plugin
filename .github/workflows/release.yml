@@ -26,7 +26,7 @@ jobs:
       - uses: ./.github/actions/build-azls
 
       - name: Build & test
-        run: ./gradlew build buildPlugin
+        run: ./gradlew build buildPlugin verifyPluginStructure
         env:
           CI: true
 

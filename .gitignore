@@ -40,3 +40,5 @@ replay_pid*
 
 # macOS
 .DS_Store
+/.azora-compiler/
+/.azora-native/
