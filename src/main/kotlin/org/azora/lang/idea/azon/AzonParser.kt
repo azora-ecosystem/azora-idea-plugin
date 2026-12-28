@@ -92,6 +92,7 @@ data class AzonDocument(val root: AzonValue.Obj, val problems: List<AzonProblem>
 class AzonParser(private val source: String) {
 
     private var pos = 0
+    private var depth = 0
 
     /** Problems collected while reading; never throws. */
     private val problems = mutableListOf<AzonProblem>()
@@ -102,7 +103,8 @@ class AzonParser(private val source: String) {
      * @return the implicit top-level object plus any problems encountered.
      */
     fun parse(): AzonDocument {
-        val members = parseMembers(topLevel = true)
+        skipTrivia()
+        val members = if (source.getOrNull(pos) == '{') parseObject().entries else parseMembers(topLevel = true)
         skipTrivia()
         if (pos < source.length) {
             problem("Unexpected '${source[pos]}' after the end of the document")
@@ -166,8 +168,17 @@ class AzonParser(private val source: String) {
         if (pos >= source.length) return null
         return when (val c = source[pos]) {
             '"' -> parseString()?.let { AzonValue.Str(it) }
-            '{' -> parseObject()
-            '[' -> parseArray()
+            '{', '[' -> {
+                if (depth >= 128) {
+                    problem("AZON nesting is too deep")
+                    pos = source.length
+                    return null
+                }
+                depth++
+                val value = if (c == '{') parseObject() else parseArray()
+                depth--
+                value
+            }
             else -> when {
                 c.isDigit() || c == '-' || c == '+' -> parseNumber()
                 else -> parseBareword()
@@ -232,7 +243,17 @@ class AzonParser(private val source: String) {
                             't' -> '\t'
                             'r' -> '\r'
                             'b' -> '\b'
-                            '0' -> ' '
+                            'f' -> '\u000c'
+                            'u' -> {
+                                val hex = source.substring(pos + 1, (pos + 5).coerceAtMost(source.length))
+                                if (hex.length == 4 && hex.all { it.digitToIntOrNull(16) != null }) {
+                                    pos += 4
+                                    hex.toInt(16).toChar()
+                                } else {
+                                    problem("Invalid Unicode escape", pos - 1)
+                                    '\uFFFD'
+                                }
+                            }
                             else -> escaped
                         }
                     )
@@ -256,20 +277,20 @@ class AzonParser(private val source: String) {
         val start = pos
         if (source[pos] == '-' || source[pos] == '+') pos++
         var isInteger = true
-        while (pos < source.length && source[pos].isDigit()) pos++
+        while (pos < source.length && (source[pos].isDigit() || source[pos] == '_')) pos++
         if (pos < source.length && source[pos] == '.' && pos + 1 < source.length && source[pos + 1].isDigit()) {
             isInteger = false
             pos++
-            while (pos < source.length && source[pos].isDigit()) pos++
+            while (pos < source.length && (source[pos].isDigit() || source[pos] == '_')) pos++
         }
         if (pos < source.length && (source[pos] == 'e' || source[pos] == 'E')) {
             isInteger = false
             pos++
             if (pos < source.length && (source[pos] == '+' || source[pos] == '-')) pos++
-            while (pos < source.length && source[pos].isDigit()) pos++
+            while (pos < source.length && (source[pos].isDigit() || source[pos] == '_')) pos++
         }
         val text = source.substring(start, pos)
-        val value = text.toDoubleOrNull()
+        val value = text.replace("_", "").toDoubleOrNull()
         if (value == null) {
             problem("'$text' is not a number", start)
             return null
@@ -279,16 +300,13 @@ class AzonParser(private val source: String) {
 
     private fun parseBareword(): AzonValue? {
         val start = pos
-        while (pos < source.length && (source[pos].isLetterOrDigit() || source[pos] == '_')) pos++
+        while (pos < source.length && (source[pos].isLetterOrDigit() || source[pos] in "_-.")) pos++
         return when (val word = source.substring(start, pos)) {
             "true" -> AzonValue.Bool(true)
             "false" -> AzonValue.Bool(false)
             "null" -> AzonValue.Null
             "" -> null
-            else -> {
-                problem("'$word' is not a value; strings must be quoted", start)
-                AzonValue.Str(word)
-            }
+            else -> AzonValue.Str(word)
         }
     }
 
@@ -298,13 +316,15 @@ class AzonParser(private val source: String) {
             val c = source[pos]
             when {
                 c.isWhitespace() || c == ',' -> pos++
-                c == '/' && pos + 1 < source.length && source[pos + 1] == '/' -> {
+                c == '#' || c == '/' && pos + 1 < source.length && source[pos + 1] == '/' -> {
                     while (pos < source.length && source[pos] != '\n') pos++
                 }
                 c == '/' && pos + 1 < source.length && source[pos + 1] == '*' -> {
-                    pos += 2
-                    while (pos + 1 < source.length && !(source[pos] == '*' && source[pos + 1] == '/')) pos++
-                    pos = (pos + 2).coerceAtMost(source.length)
+                    val close = source.indexOf("*/", pos + 2)
+                    if (close < 0) {
+                        problem("Unterminated block comment")
+                        pos = source.length
+                    } else pos = close + 2
                 }
                 else -> return
             }
@@ -318,7 +338,7 @@ class AzonParser(private val source: String) {
     }
 
     private fun problem(message: String, offset: Int = pos) {
-        problems.add(AzonProblem(offset, lineAt(offset), message))
+        if (problems.size < 100) problems.add(AzonProblem(offset, lineAt(offset), message))
     }
 
     private fun lineAt(offset: Int): Int {

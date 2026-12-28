@@ -23,6 +23,7 @@ class AzonIndentationTest {
 
     @Test
     fun `indents object and array contents by delimiter depth`() {
+        assertIndent("package: { # } ]\n", 4)
         assertIndent("package: {\n", 4)
         assertIndent("package: {\n    targets: [\n", 8)
     }

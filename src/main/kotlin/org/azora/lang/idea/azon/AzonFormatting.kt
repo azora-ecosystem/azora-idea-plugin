@@ -143,6 +143,7 @@ internal object AzonIndentation {
             when (state) {
                 ScanState.CODE -> when {
                     c == '\n' -> finishLine()
+                    c == '#' -> state = ScanState.LINE_COMMENT
                     c == '/' && next == '/' -> {
                         state = ScanState.LINE_COMMENT
                         i++

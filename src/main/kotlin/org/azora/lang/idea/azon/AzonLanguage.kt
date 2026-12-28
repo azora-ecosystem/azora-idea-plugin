@@ -140,7 +140,7 @@ class AzonLexer : LexerBase() {
                 while (i < bufferEnd && buffer[i].isWhitespace()) i++
                 currentType = AzonTokenTypes.WHITE_SPACE
             }
-            c == '/' && i + 1 < bufferEnd && buffer[i + 1] == '/' -> {
+            c == '#' || c == '/' && i + 1 < bufferEnd && buffer[i + 1] == '/' -> {
                 while (i < bufferEnd && buffer[i] != '\n') i++
                 currentType = AzonTokenTypes.COMMENT
             }
@@ -165,7 +165,7 @@ class AzonLexer : LexerBase() {
             c == '[' || c == ']' -> { i++; currentType = AzonTokenTypes.BRACKET }
             c.isDigit() || ((c == '-' || c == '+') && i + 1 < bufferEnd && buffer[i + 1].isDigit()) -> {
                 i++
-                while (i < bufferEnd && (buffer[i].isDigit() || buffer[i] in ".eE+-")) i++
+                while (i < bufferEnd && (buffer[i].isDigit() || buffer[i] in ".eE+-_")) i++
                 currentType = AzonTokenTypes.NUMBER
             }
             c.isLetter() || c == '_' -> {

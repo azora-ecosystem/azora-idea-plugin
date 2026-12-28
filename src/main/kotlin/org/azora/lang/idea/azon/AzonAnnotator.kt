@@ -46,7 +46,8 @@ class AzonAnnotator : Annotator {
         val document = AzonParser.parse(text)
 
         for (problem in document.problems) {
-            val start = problem.offset.coerceIn(0, text.length)
+            if (text.isEmpty()) continue
+            val start = problem.offset.coerceIn(0, text.lastIndex)
             val end = (start + 1).coerceAtMost(text.length)
             if (start >= end) continue
             holder.newAnnotation(HighlightSeverity.ERROR, problem.message)
@@ -68,7 +69,7 @@ class AzonAnnotator : Annotator {
         document: AzonDocument,
         holder: AnnotationHolder,
     ) {
-        val pkg = document["package"] ?: document["workspace"]
+        val pkg = document["workspace"] ?: document["project"] ?: document["package"]
 
         val targets = (document["targets"] ?: pkg?.get("targets"))?.asStringList.orEmpty()
         for (target in targets) {
