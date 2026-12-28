@@ -11,7 +11,7 @@
             <li>Context-aware completion: real members after <code>.</code> and <code>::</code>, real module paths in imports, a type's fields in its constructor call</li>
             <li>Live templates for functions, methods, constructors, properties, tests and assertions</li>
             <li>Go-to-declaration and quick documentation that resolve symbols by scope and use-site context, including local shadowing, members, imports, stdlib, and dependencies</li>
-            <li>Native SDK diagnostics for local sources, with semantic tokens, completion, hover, navigation and version-checked quick fixes from bundled AZLS</li>
+            <li>Native SDK diagnostics for local sources, external dependencies and Azora Engine, with semantic tokens, completion, hover, navigation and version-checked quick fixes from bundled AZLS</li>
             <li>Hot reload, filtered tests, and run gutter icons on current <code>func main</code> forms and every <code>test</code></li>
             <li><code>.azon</code> manifest and data support with validation, automatic indentation, code-style settings, and Reformat Code, plus executable, library, and multi-module workspace project templates</li>
             <li>Brace matching, folding, structure view, commenting, and Azora/AZON indentation</li>

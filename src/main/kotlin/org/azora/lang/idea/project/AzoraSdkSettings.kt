@@ -45,6 +45,9 @@ class AzoraSdkSettings : SimplePersistentStateComponent<AzoraSdkSettingsState>(A
         return expandSdkPath(state.langPath?.takeIf { it.isNotBlank() } ?: defaultSdkPath())
     }
 
+    fun engineHome(): File? = (state.enginePath?.takeIf { it.isNotBlank() } ?: System.getenv("AZORA_ENGINE_HOME"))
+        ?.takeIf { it.isNotBlank() }?.let { File(expandSdkPath(it)) }
+
     fun compiler(): File? = findAzoraCompiler(sdkPath())
 
     companion object {
@@ -66,6 +69,7 @@ class AzoraSdkSettings : SimplePersistentStateComponent<AzoraSdkSettingsState>(A
 class AzoraSdkSettingsState : BaseState() {
     /** The filesystem path to the Azora SDK root directory. */
     var langPath by string(defaultSdkPath())
+    var enginePath by string("")
 }
 
 /**

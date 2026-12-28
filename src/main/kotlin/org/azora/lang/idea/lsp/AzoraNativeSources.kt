@@ -14,6 +14,8 @@ import java.nio.file.Files
 internal data class NativeInputs(
     val buffers: Map<File, CharSequence> = emptyMap(),
     val track: (File) -> Unit = {},
+    val engineHome: File? = System.getenv("AZORA_ENGINE_HOME")?.takeIf { it.isNotBlank() }?.let(::File),
+    val sdk: File? = null,
     val cacheHomes: List<File> = listOfNotNull(
         System.getenv("AZORA_HOME")?.let(::File), File(System.getProperty("user.home"), ".azora"),
     ),
@@ -30,6 +32,8 @@ internal class AzoraNativeSources(
     private val current: () -> Boolean,
 ) {
     private lateinit var resolver: NativePackageResolver
+    private val requested = linkedSetOf<String>()
+    private val modules = mutableSetOf<String>()
     private val packages = mutableMapOf<String, File>()
     private val visiting = mutableSetOf<File>()
     private var bytesLeft = 32L * 1024 * 1024
@@ -43,15 +47,30 @@ internal class AzoraNativeSources(
         val owner = manifest?.takeIf { !it.isWorkspace && active.startsWith(sourceDirectory(it)) }
         val directory = owner?.let(::sourceDirectory) ?: active.parentFile
         destination.mkdirs()
-        val target = destination.resolve(active.name)
+        val target = destination.resolve("editor.az")
         target.writeText(text)
-        copySources(directory, owner?.module.orEmpty(), active, owner?.entryFile?.canonicalFile)
+        collectImports(text)
+        val project = owner?.isProject == true
+        copySources(directory, if (project) "" else owner?.module.orEmpty(), active,
+            if (project) owner?.entryFile?.canonicalFile else null)
         resolver = NativePackageResolver(owner?.root ?: directory, inputs)
         if (owner != null) {
             visiting.add(requireNotNull(owner.root))
             visitDependencies(owner)
         }
-        if (engineImport.containsMatchIn(text) && packages.isEmpty()) throw IOException("Engine sources unavailable")
+        val missing = requested.filterNotTo(linkedSetOf()) { path ->
+            modules.any { module -> path == module || module != "engine" && path.startsWith("$module.") }
+        }
+        if (missing.isNotEmpty()) {
+            val declared = packages.values.firstOrNull { it.parentFile.name == "packages" &&
+                it.parentFile.resolve("azora-engine/package.azon").isFile }?.parentFile?.parentFile
+            val home = declared ?: NativeEngine.locate(active, inputs.engineHome, inputs.sdk)
+                ?: throw IOException("Engine sources unavailable")
+            for (rootDir in NativeEngine.packages(home, missing)) {
+                val pkg = readManifest(rootDir)
+                visitPackage(pkg.name, NativePackageLocation(rootDir))
+            }
+        }
         return target
     }
 
@@ -75,20 +94,32 @@ internal class AzoraNativeSources(
         for (edge in owner.dependencies) {
             checkBudget()
             val location = resolver.resolve(edge, origin)
-            val root = location.root
-            if (root in visiting || visiting.size >= 96) throw IOException("Invalid dependency chain")
-            val previous = packages.putIfAbsent(edge.name, root)
-            if (previous != null) {
-                if (previous != root) throw IOException("Conflicting package names")
-                continue
-            }
-            val pkg = readManifest(root)
-            if (pkg.name != edge.name || pkg.isWorkspace) throw IOException("Wrong package")
-            visiting.add(root)
-            visitDependencies(pkg, location)
-            visiting.remove(root)
-            copySources(sourceDirectory(pkg), pkg.module)
+            // Studio can point the facade at the workspace instead of its package.
+            val facade = location.root.resolve("packages/azora-engine")
+            if (edge.name == "azora-engine" && facade.resolve("package.azon").isFile) {
+                visitPackage(edge.name, location.copy(root = facade.canonicalFile))
+            } else visitPackage(edge.name, location)
         }
+    }
+
+    private fun visitPackage(name: String, location: NativePackageLocation) {
+        val root = location.root
+        if (root in visiting || visiting.size >= 96) throw IOException("Invalid dependency chain")
+        val previous = packages.putIfAbsent(name, root)
+        if (previous != null) {
+            if (previous != root) throw IOException("Conflicting package names")
+            return
+        }
+        val pkg = readManifest(root)
+        if (pkg.name != name || pkg.isWorkspace) throw IOException("Wrong package")
+        visiting.add(root)
+        visitDependencies(pkg, location)
+        visiting.remove(root)
+        copySources(sourceDirectory(pkg), pkg.module)
+    }
+
+    private fun collectImports(text: String) {
+        engineImport.findAll(text).forEach { requested += it.groupValues[1] }
     }
 
     private fun checkBudget() {
@@ -99,6 +130,7 @@ internal class AzoraNativeSources(
         if (!folder.isDirectory) throw IOException("Missing source directory")
         if (module.isNotEmpty() && (!moduleName.matches(module) || module == "std" || module.startsWith("std.")))
             throw IOException("Invalid package module")
+        if (module.isNotEmpty()) modules.add(module)
         inputs.track(folder)
         val prefix = if (module.isEmpty()) destination else destination.resolve(module.replace('.', '/'))
         val tree = folder.walkTopDown().maxDepth(32).onEnter {
@@ -112,19 +144,21 @@ internal class AzoraNativeSources(
             val relative = other.relativeTo(folder)
             // The CLI ignores every library named main.az, even inside dependency packages.
             val path = if (other.name == "main.az") relative.resolveSibling("package-main.az") else relative
-            val output = prefix.resolve(path)
+            val output = if (prefix == destination && path.path == "editor.az")
+                destination.resolve("library-editor.az") else prefix.resolve(path)
             if (output.exists()) throw IOException("Duplicate library path")
             val buffer = inputs.buffers[other]
             bytesLeft -= buffer?.let { it.length * 3L } ?: other.length()
             if (bytesLeft < 0) throw IOException("Snapshot too large")
             output.parentFile.mkdirs()
             if (buffer != null) output.writeText(buffer.toString()) else other.copyTo(output)
+            if (active != null) collectImports(output.readText())
         }
     }
 
     private companion object {
         val excluded = setOf("build", "dist", "vendor", "node_modules")
         val moduleName = Regex("""[\p{L}_][\p{L}\p{N}_]*(?:\.[\p{L}_][\p{L}\p{N}_]*)*""")
-        val engineImport = Regex("""(?m)^\s*import\s+engine\b""")
+        val engineImport = Regex("""(?m)^\s*(?:exposed\s+)?import\s+(engine(?:\.\w+)*)\b""")
     }
 }

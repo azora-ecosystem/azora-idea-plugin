@@ -33,3 +33,15 @@ runs:
       run: |
         make -s -j 4 CXX=clang++ CXXFLAGS="-std=c++20 -O0 -Isrc -fno-rtti -fwrapv" build/release/azora
         echo "AZORA_NATIVE_BIN=$PWD/build/release/azora" >> "$GITHUB_ENV"
+
+    - uses: actions/checkout@v4
+      with:
+        repository: azora-ecosystem/azora-engine
+        ref: 46da3ad29410e83fd592aec0a49f17dafa515136
+        path: .azora-engine
+        sparse-checkout: packages
+        persist-credentials: false
+
+    - name: Select Engine fixtures for integration tests
+      shell: bash
+      run: echo "AZORA_TEST_ENGINE=$GITHUB_WORKSPACE/.azora-engine" >> "$GITHUB_ENV"

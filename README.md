@@ -40,7 +40,8 @@
 - **Go-to-declaration**, **quick documentation**, and semantic tokens
   come from the same versioned AZLS source snapshot.
 - **Native diagnostics** use the configured SDK's protocol 1 analyzer on isolated snapshots, including unsaved edits.
-  For dependency graphs, Engine imports, large source trees or an unavailable compiler, the bundled AZLS supplies diagnostics.
+  The editor follows transitive path dependencies, cached Git revisions and matching vendor snapshots.
+  The bundled AZLS supplies diagnostics if the graph is unavailable, exceeds the snapshot limits or the compiler cannot respond.
   Matching quick fixes require the current document version.
 - **AZLS runs out of process.** The plugin ships a pinned JVM AZLS and standard-library sources
   for completion, diagnostics, and navigation.
@@ -54,6 +55,17 @@
   sources, and a test block.
 - **Run gutter icons** on `func main` (including `async`/`react` forms) and every `test` block, plus one run configuration per target
   declared in your manifests.
+
+### Native diagnostics and Azora Engine
+
+Choose a native compiler that supports your Engine revision under **Settings | Languages & Frameworks | Azora**.
+The SDK field accepts an installed SDK or the root of a compiler checkout containing `build/release/azora`.
+The optional Engine directory points at the checkout containing `packages/azora-engine`.
+
+- A declared dependency takes priority. For standalone imports the plugin also checks the configured Engine directory, `AZORA_ENGINE_HOME`, nearby checkouts and a single Studio installation.
+- Git dependencies use the revision recorded in the project or enclosing workspace's `azora.lock`. Run `azora fetch` to populate the cache if necessary. Editor analysis never fetches packages, builds the project or changes lockfiles.
+- Local packages take precedence over `vendor/packages`. The vendor fallback requires matching lockfiles. Run the compiler with `--vendored` for full vendor integrity checks.
+- Open Azora buffers override disk content. Analysis is cancellable and limited to two concurrent native processes, 8,192 entries and 32 MiB of library sources per snapshot.
 
 ### Run and test
 
@@ -71,6 +83,11 @@
 - Azora language 0.1
 
 ## Release notes
+
+### 0.1.4
+
+- Native diagnostics for projects with external libraries, Git and vendored packages, and Azora Engine.
+- Refresh diagnostics after editing dependency sources and configuring the SDK.
 
 ### 0.1.3
 
@@ -109,6 +126,9 @@ git -C .azora-compiler checkout 568c55fc8c572b8bb88fb78e07d55d0a18e848eb
 (cd .azora-compiler && ./gradlew :azls:fatJar)
 git -C .azora-compiler worktree add --detach ../.azora-native 6ba479ae86da1dafa34f2779dc6bde7d01fa1108
 make -C .azora-native -j 4 BUILD=release
+git clone https://github.com/azora-ecosystem/azora-engine.git .azora-engine
+git -C .azora-engine checkout 46da3ad29410e83fd592aec0a49f17dafa515136
+export AZORA_TEST_ENGINE="$PWD/.azora-engine"
 AZORA_NATIVE_BIN="$PWD/.azora-native/build/release/azora" ./gradlew build buildPlugin verifyPluginStructure
 ```
 

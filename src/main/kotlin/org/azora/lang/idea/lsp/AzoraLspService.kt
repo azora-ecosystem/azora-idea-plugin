@@ -330,6 +330,10 @@ class AzoraLspService(private val project: Project) : Disposable {
         val inputs = ConcurrentHashMap.newKeySet<File>()
     }
 
+    fun refreshNative() = synchronized(opened) {
+        opened.snapshots().forEach(::scheduleNative)
+    }
+
     private fun refreshDependents(changed: String) {
         if (!changed.startsWith("file:")) return
         val path = File(java.net.URI(changed))
@@ -350,13 +354,17 @@ class AzoraLspService(private val project: Project) : Disposable {
             nativeWorkers.execute {
                 if (!current()) return@execute
                 val sdk = AzoraSdkSettings.getInstance()
-                val binary = sdk.compiler() ?: return@execute
+                val binary = sdk.compiler() ?: run {
+                    if (current() && nativeDiagnostics.remove(state.uri) != null) restartDaemon(state.uri)
+                    return@execute
+                }
                 val file = File(java.net.URI(state.uri))
                 val snapshots = opened.snapshots().filter { it.uri.startsWith("file:") && it !== state }
                 val buffers = snapshots.associate { File(java.net.URI(it.uri)).canonicalFile to it.text }
                 val inputs = NativeInputs(
                     buffers, job.inputs::add,
-                    listOfNotNull(System.getenv("AZORA_HOME")?.let(::File), File(sdk.sdkPath()),
+                    engineHome = sdk.engineHome(), sdk = File(sdk.sdkPath()),
+                    cacheHomes = listOfNotNull(System.getenv("AZORA_HOME")?.let(::File), File(sdk.sdkPath()),
                         File(System.getProperty("user.home"), ".azora")).distinct(),
                 )
                 val result = AzoraNativeAnalysis.analyze(binary, file, state.text.toString(), state.version, inputs, ::current)

@@ -34,7 +34,8 @@ internal object AzoraNativeAnalysis {
                 val process = ProcessBuilder(binary.absolutePath, "analyze", target.absolutePath, "--version=$version")
                     .directory(scratch).redirectOutput(output).redirectError(ProcessBuilder.Redirect.DISCARD).start()
                 try {
-                    val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(8)
+                    val timeout = if (scratch.resolve("sources/engine").isDirectory) 120L else 30L
+                    val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(timeout)
                     while (!process.waitFor(100, TimeUnit.MILLISECONDS)) {
                         if (!current() || System.nanoTime() > deadline || output.length() > MAX_BYTES) return null
                     }

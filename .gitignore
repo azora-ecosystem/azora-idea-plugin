@@ -42,3 +42,4 @@ replay_pid*
 .DS_Store
 /.azora-compiler/
 /.azora-native/
+/.azora-engine/

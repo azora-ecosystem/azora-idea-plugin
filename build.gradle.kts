@@ -5,7 +5,7 @@ plugins {
 }
 
 group = "org.azora.lang"
-version = providers.gradleProperty("azoraPluginVersion").getOrElse("0.1.3")
+version = providers.gradleProperty("azoraPluginVersion").getOrElse("0.1.4")
 
 repositories {
     mavenCentral()
@@ -54,12 +54,9 @@ intellijPlatform {
         }
         changeNotes = """
             <ul>
-                <li>Use native SDK diagnostics on local source snapshots and restore open files after AZLS restarts.</li>
-                <li>Run filtered tests, use LLVM and WebAssembly hot reload, and select the SDK in Settings.</li>
-                <li>Generate native projects and workspaces, recognize receiver methods, and expand current live templates.</li>
-                <li>Read braced AZON objects, hash comments and Unicode escapes.</li>
-                <li>The new Azora mark: plugin icon and file icons, drawn as vectors for light and dark themes.</li>
-                <li>Bundled AZLS understands <code>.Start, else -&gt;</code> arms, <code>try then</code> / <code>catch then</code>, <code>inline for &hellip; then</code>, <code>return for</code>, <code>::name</code> statics of the expected type, and comma-free values one per line in calls and collection literals.</li>
+                <li>Native diagnostics for local, transitive, locked Git and vendored dependencies.</li>
+                <li>Resolve Azora Engine imports and select an Engine checkout in Settings.</li>
+                <li>Refresh affected files after unsaved dependency edits and cancel outdated analysis.</li>
             </ul>
         """.trimIndent()
     }
@@ -105,5 +102,14 @@ tasks.test {
     if (native != null) {
         inputs.file(native)
         systemProperty("azora.test.native", native.absolutePath)
+    }
+}
+
+tasks.test {
+    val engine = providers.environmentVariable("AZORA_TEST_ENGINE").orNull?.let { file(it) }
+        ?: file("../azora-engine").takeIf { it.resolve("packages").isDirectory }
+    if (engine != null) {
+        inputs.dir(engine.resolve("packages"))
+        systemProperty("azora.test.engine", engine.absolutePath)
     }
 }

@@ -81,6 +81,7 @@ data class AzoraManifest(
     val members: List<String> = emptyList(),
     /** The manifest file this was read from, or `null` when defaulted. */
     val file: File? = null,
+    val isProject: Boolean = false,
 ) {
     /** Whether this manifest describes a multi-package workspace. */
     val isWorkspace: Boolean get() = kind == "workspace" || members.isNotEmpty()
@@ -172,6 +173,7 @@ object AzoraManifestReader {
             targets = targets.ifEmpty { listOf("interpret") },
             dependencies = dependencies,
             members = members,
+            isProject = doc["project"] != null,
             file = file,
         )
     }

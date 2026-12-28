@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.4
+
+- Native diagnostics now follow local and transitive dependencies, workspace locks, cached Git revisions and matching vendor snapshots.
+- Analyze Engine imports, including the facade, individual modules and unsaved buffers. Configure a separate Engine directory for standalone projects.
+- Cancel superseded snapshots and limit parallel analyses. Check real dependency graphs and Engine sources in CI.
+
 ## 0.1.3
 
 - Analyze local editor snapshots with the native Azora SDK and fall back to bundled AZLS for dependency graphs. Restore open documents after AZLS restarts and discard stale replies.

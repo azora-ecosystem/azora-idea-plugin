@@ -22,7 +22,7 @@ internal data class AzoraCommand(val directory: File, val arguments: List<String
                 manifest.extension == "azon" && pkg.isExecutable &&
                     pkg.entryFile?.normalize() == source.normalize() && !testing &&
                     (target != "interpret" || watch) &&
-                    org.azora.lang.idea.azon.AzonParser.parse(manifest.readText())["project"] != null
+                    pkg.isProject
             }
             val args = buildList {
                 add(if (testing) "test" else "run")
