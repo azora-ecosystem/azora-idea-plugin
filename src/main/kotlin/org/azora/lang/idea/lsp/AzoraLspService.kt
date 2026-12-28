@@ -91,7 +91,7 @@ class AzoraLspService(private val project: Project) : Disposable {
     private val log = Logger.getInstance(AzoraLspService::class.java)
     private val disposed = AtomicBoolean(false)
     private val restarts = AtomicInteger(0)
-    private val opened = ConcurrentHashMap<String, OpenDocument>()
+    private val opened = AzoraDocuments()
     private val diagnostics = ConcurrentHashMap<String, PublishedSnapshot>()
     private val actions = ConcurrentHashMap<String, ActionSnapshot>()
     private val semanticTokens = ConcurrentHashMap<String, TokenSnapshot>()
@@ -117,7 +117,7 @@ class AzoraLspService(private val project: Project) : Disposable {
         ensureOpen(file, document)
         val uri = uri(file)
         val version = opened[uri]?.version
-        val published = diagnostics[uri]?.takeIf { it.version == null || it.version == version }
+        val published = diagnostics[uri]?.takeIf { it.version == version }
         return LspSnapshot(
             diagnostics = published?.diagnostics.orEmpty(),
             actions = actions[uri]?.takeIf { it.version == version }?.actions.orEmpty(),
@@ -172,7 +172,9 @@ class AzoraLspService(private val project: Project) : Disposable {
             synchronizeDocument(server, uri, document)
             send(server, uri)
         }
-        return await(response, REQUEST_TIMEOUT_MS)?.takeIf { document.modificationStamp == stamp }
+        return await(response, REQUEST_TIMEOUT_MS)?.takeIf {
+            remote === server && document.modificationStamp == stamp && opened[uri(file)]?.document === document
+        }
     }
 
     fun close(file: VirtualFile) = synchronized(opened) {
@@ -201,9 +203,13 @@ class AzoraLspService(private val project: Project) : Disposable {
                 .redirectErrorStream(false)
                 .start()
             process = started
+            if (disposed.get()) {
+                started.destroy()
+                return
+            }
             drainStderr(started)
             val created = LSPLauncher.Builder<LanguageServer>()
-                .setLocalService(Client())
+                .setLocalService(Client(connectionReady))
                 .setRemoteInterface(LanguageServer::class.java)
                 .setInput(started.inputStream)
                 .setOutput(started.outputStream)
@@ -228,12 +234,13 @@ class AzoraLspService(private val project: Project) : Disposable {
                     }
                 }
             }
-            server.initialize(params).thenAccept {
+            server.initialize(params).orTimeout(30, TimeUnit.SECONDS).thenAccept {
                 if (disposed.get()) return@thenAccept
                 server.initialized(InitializedParams())
                 synchronized(opened) {
                     if (disposed.get() || ready !== connectionReady) return@thenAccept
                     remote = server
+                    opened.replay().forEach { publishDocument(server, it, true) }
                     connectionReady.complete(server)
                 }
             }.exceptionally { error ->
@@ -249,7 +256,9 @@ class AzoraLspService(private val project: Project) : Disposable {
                 } finally {
                     synchronized(opened) {
                         remote = null
-                        opened.clear()
+                        diagnostics.clear()
+                        actions.clear()
+                        semanticTokens.clear()
                         connectionReady.completeExceptionally(IllegalStateException("AZLS connection closed"))
                         ready = CompletableFuture()
                     }
@@ -271,44 +280,46 @@ class AzoraLspService(private val project: Project) : Disposable {
     private fun ensureOpen(file: VirtualFile, document: Document) {
         if (!isAzora(file) || disposed.get()) return
         synchronized(opened) {
-            remote?.let { synchronizeDocument(it, uri(file), document) }
+            synchronizeDocument(remote, uri(file), document)
         }
     }
 
     /** Called under the same lock as request dispatch so didOpen/didChange arrive first. */
-    private fun synchronizeDocument(server: LanguageServer, uri: String, document: Document) {
-        val stamp = document.modificationStamp
-        val current = opened[uri]
-        if (current?.stamp == stamp && current.document === document) return
-
-        val version = (current?.version ?: 0) + 1
-        val state = OpenDocument(uri, document, version, stamp)
-        opened[uri] = state
+    private fun synchronizeDocument(server: LanguageServer?, uri: String, document: Document) {
+        val first = !opened.containsKey(uri)
+        val state = opened.update(uri, document) ?: return
         diagnostics.remove(uri)
         actions.remove(uri)
         semanticTokens.remove(uri)
-        if (current == null) {
+        if (server != null) publishDocument(server, state, first)
+    }
+
+    private fun publishDocument(server: LanguageServer, state: OpenDocument, first: Boolean) {
+        val uri = state.uri
+        val version = state.version
+        val text = state.text.toString()
+        if (first) {
             server.textDocumentService.didOpen(
-                DidOpenTextDocumentParams(TextDocumentItem(uri, "azora", version, document.text)),
+                DidOpenTextDocumentParams(TextDocumentItem(uri, "azora", version, text)),
             )
         } else {
             server.textDocumentService.didChange(
                 DidChangeTextDocumentParams(
                     VersionedTextDocumentIdentifier(uri, version),
-                    listOf(TextDocumentContentChangeEvent(document.text)),
+                    listOf(TextDocumentContentChangeEvent(text)),
                 ),
             )
         }
         AppExecutorUtil.getAppScheduledExecutorService().schedule({
-            if (opened[uri] === state) requestSemanticTokens(state)
+            if (remote === server && opened[uri] === state) requestSemanticTokens(server, state)
         }, 120, TimeUnit.MILLISECONDS)
     }
 
-    private fun requestSemanticTokens(state: OpenDocument) {
-        remote?.textDocumentService?.semanticTokensFull(
+    private fun requestSemanticTokens(server: LanguageServer, state: OpenDocument) {
+        server.textDocumentService.semanticTokensFull(
             SemanticTokensParams(TextDocumentIdentifier(state.uri)),
         )?.thenAccept { response ->
-            if (opened[state.uri] !== state) return@thenAccept
+            if (remote !== server || opened[state.uri] !== state) return@thenAccept
             semanticTokens[state.uri] = TokenSnapshot(
                 state.version,
                 AzoraLspCodec.decodeSemanticTokens(response?.data.orEmpty()).groupBy(LspSemanticToken::line),
@@ -334,7 +345,7 @@ class AzoraLspService(private val project: Project) : Disposable {
                 CodeActionContext(params.diagnostics),
             ),
         ).thenCompose { returned ->
-            if (opened[params.uri] !== expected) return@thenCompose CompletableFuture.completedFuture(emptyList())
+            if (remote !== server || opened[params.uri] !== expected) return@thenCompose CompletableFuture.completedFuture(emptyList())
             val fixes = returned.orEmpty().mapNotNull { item ->
                 val action = item.right?.takeIf { it.disabled == null } ?: return@mapNotNull null
                 when {
@@ -349,7 +360,7 @@ class AzoraLspService(private val project: Project) : Disposable {
                 fixes.mapNotNull { it.getNow(null)?.takeIf { result -> result.edit != null && result.disabled == null } }
             }
         }.thenAccept { fixes ->
-            if (opened[params.uri] !== expected) return@thenAccept
+            if (remote !== server || opened[params.uri] !== expected) return@thenAccept
             actions[params.uri] = ActionSnapshot(expected.version, fixes)
             restartDaemon(params.uri)
         }
@@ -473,15 +484,18 @@ class AzoraLspService(private val project: Project) : Disposable {
         semanticTokens.clear()
     }
 
-    private inner class Client : LanguageClient {
+    private inner class Client(private val connection: CompletableFuture<LanguageServer>) : LanguageClient {
         override fun telemetryEvent(`object`: Any?) = Unit
 
         override fun publishDiagnostics(params: PublishDiagnosticsParams) {
-            val current = opened[params.uri]?.version ?: return
-            if (params.version != null && current != params.version) return
-            diagnostics[params.uri] = PublishedSnapshot(params.version, params.diagnostics.orEmpty())
-            actions.remove(params.uri)
-            requestCodeActions(params)
+            synchronized(opened) {
+                if (disposed.get() || connection !== ready || remote == null) return
+                val current = opened[params.uri]?.version ?: return
+                if (params.version != null && current != params.version) return
+                diagnostics[params.uri] = PublishedSnapshot(current, params.diagnostics.orEmpty())
+                actions.remove(params.uri)
+                if (!params.diagnostics.isNullOrEmpty()) requestCodeActions(params)
+            }
             restartDaemon(params.uri)
         }
 
@@ -499,7 +513,7 @@ class AzoraLspService(private val project: Project) : Disposable {
         override fun applyEdit(params: ApplyWorkspaceEditParams): CompletableFuture<ApplyWorkspaceEditResponse> {
             val response = CompletableFuture<ApplyWorkspaceEditResponse>()
             ApplicationManager.getApplication().invokeLater {
-                val command = if (project.isDisposed) null else workspaceEditCommand(params.edit)
+                val command = if (project.isDisposed || connection !== ready) null else workspaceEditCommand(params.edit)
                 val file = command?.modifiedFiles()?.firstOrNull()?.let(PsiManager.getInstance(project)::findFile)
                 if (command == null || file == null) {
                     response.complete(ApplyWorkspaceEditResponse(command?.isEmpty == true))
@@ -516,8 +530,7 @@ class AzoraLspService(private val project: Project) : Disposable {
         }
     }
 
-    private data class OpenDocument(val uri: String, val document: Document, val version: Int, val stamp: Long)
-    private data class PublishedSnapshot(val version: Int?, val diagnostics: List<Diagnostic>)
+    private data class PublishedSnapshot(val version: Int, val diagnostics: List<Diagnostic>)
     private data class ActionSnapshot(val version: Int, val actions: List<CodeAction>)
     private data class TokenSnapshot(val version: Int, val byLine: Map<Int, List<LspSemanticToken>>)
 
@@ -588,10 +601,15 @@ internal object AzoraLspCodec {
         while (index + 4 < data.size) {
             val deltaLine = data[index]
             val deltaStart = data[index + 1]
+            if (deltaLine !in 0..(Int.MAX_VALUE - line) || deltaStart < 0) break
+            if (deltaLine == 0 && deltaStart > Int.MAX_VALUE - start) break
             line += deltaLine
             start = if (deltaLine == 0) start + deltaStart else deltaStart
-            val type = tokenTypes.getOrNull(data[index + 3]) ?: "variable"
-            result += LspSemanticToken(line, start, data[index + 2], type)
+            val type = tokenTypes.getOrNull(data[index + 3])
+            val length = data[index + 2]
+            if (type != null && length in 1..(Int.MAX_VALUE - start)) {
+                result += LspSemanticToken(line, start, length, type)
+            }
             index += 5
         }
         return result

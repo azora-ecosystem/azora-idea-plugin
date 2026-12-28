@@ -39,8 +39,10 @@ class AzoraSemanticAnnotator : Annotator {
                 // Semantic tokens refine identifier roles and must not repaint a
                 // whole string/comment with a stale or partial semantic response.
                 if (token.type in LEXICAL_TYPES || token.line !in 0 until document.lineCount) return@forEach
-                val start = document.getLineStartOffset(token.line) + token.character
-                val end = (start + token.length).coerceAtMost(document.textLength)
+                val base = document.getLineStartOffset(token.line)
+                if (token.character + token.length > document.getLineEndOffset(token.line) - base) return@forEach
+                val start = base + token.character
+                val end = start + token.length
                 val intersection = intersect(leaf, start, end) ?: return@forEach
                 // Compiler diagnostics own their underline/effect. Applying a
                 // semantic foreground key over the same range can cause IntelliJ

@@ -25,7 +25,7 @@ import org.azora.lang.idea.lsp.LspSnapshot
 import org.eclipse.lsp4j.CodeAction
 import org.eclipse.lsp4j.Diagnostic
 import org.eclipse.lsp4j.DiagnosticSeverity
-import org.eclipse.lsp4j.Position
+import org.azora.lang.idea.lsp.AzoraLspCodec
 
 /** Renders compiler-owned diagnostics and fixes received from AZLS. */
 class AzoraExternalAnnotator : ExternalAnnotator<AzoraLspAnnotationInfo, AzoraLspAnnotationInfo>() {
@@ -72,17 +72,10 @@ class AzoraExternalAnnotator : ExternalAnnotator<AzoraLspAnnotationInfo, AzoraLs
         }
 
     private fun textRange(document: Document, diagnostic: Diagnostic): TextRange? {
-        val start = offset(document, diagnostic.range.start)
-        val end = offset(document, diagnostic.range.end).coerceAtLeast(start)
-        if (start !in 0..document.textLength || end > document.textLength) return null
+        val start = AzoraLspCodec.offset(document, diagnostic.range.start) ?: return null
+        val end = AzoraLspCodec.offset(document, diagnostic.range.end) ?: return null
+        if (end < start) return null
         return if (start == end && start < document.textLength) TextRange(start, start + 1) else TextRange(start, end)
-    }
-
-    private fun offset(document: Document, position: Position): Int {
-        if (document.lineCount == 0) return 0
-        val line = position.line.coerceIn(0, document.lineCount - 1)
-        return (document.getLineStartOffset(line) + position.character)
-            .coerceAtMost(document.getLineEndOffset(line))
     }
 }
 
