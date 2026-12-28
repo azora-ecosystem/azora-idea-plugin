@@ -26,13 +26,10 @@ import com.intellij.openapi.vfs.VirtualFile
 import com.intellij.psi.PsiElement
 import com.intellij.psi.PsiFile
 
-/** Matches current `func main`, including `async` / `react` modifiers. */
-internal val AZORA_ENTRY_POINT = Regex(
-    """(?m)^\s*(?:(?:exposed|protected|confined|inline|deepinline|noinline|unsafe|react|async)\s+)*func\s+main\s*\(""",
-)
-
-/** Matches a `test "…" { … }` block. */
-internal val AZORA_TEST_BLOCK = Regex("""(?m)^\s*test\b""")
+private fun contextFor(context: ConfigurationContext, file: PsiFile): AzoraRunContext {
+    val element = context.location?.psiElement
+    return AzoraRunContext.at(file.text, if (element == null || element is PsiFile) -1 else element.textOffset)
+}
 
 /** Shared plumbing for the Azora run-configuration producers. */
 abstract class AzoraRunConfigurationProducerBase : LazyRunConfigurationProducer<AzoraRunConfiguration>() {
@@ -60,8 +57,9 @@ class AzoraRunTestProducer : AzoraRunConfigurationProducerBase() {
         configuration: AzoraRunConfiguration,
         context: ConfigurationContext
     ): Boolean {
-        val (_, virtualFile) = contextFile(context) ?: return false
-        return configuration.isTest && configuration.filePath == virtualFile.path
+        val (psiFile, virtualFile) = contextFile(context) ?: return false
+        return configuration.isTest && configuration.filePath == virtualFile.path &&
+            configuration.testFilter == contextFor(context, psiFile).test
     }
 
     override fun setupConfigurationFromContext(
@@ -70,12 +68,13 @@ class AzoraRunTestProducer : AzoraRunConfigurationProducerBase() {
         sourceElement: Ref<PsiElement>
     ): Boolean {
         val (psiFile, virtualFile) = contextFile(context) ?: return false
-        if (!AZORA_TEST_BLOCK.containsMatchIn(psiFile.text)) return false
+        val filter = contextFor(context, psiFile).test ?: return false
+        configuration.testFilter = filter
 
         configuration.filePath = virtualFile.path
         configuration.mode = MODE_TEST
         configuration.target = "interpret"
-        configuration.name = "Test ${virtualFile.nameWithoutExtension}"
+        configuration.name = "Test ${filter.ifEmpty { virtualFile.nameWithoutExtension }}"
         return true
     }
 }
@@ -90,8 +89,8 @@ class AzoraRunInterpretProducer : AzoraRunConfigurationProducerBase() {
         configuration: AzoraRunConfiguration,
         context: ConfigurationContext
     ): Boolean {
-        val (_, virtualFile) = contextFile(context) ?: return false
-        return !configuration.isTest &&
+        val (psiFile, virtualFile) = contextFile(context) ?: return false
+        return !configuration.isTest && contextFor(context, psiFile).main &&
             configuration.filePath == virtualFile.path &&
             configuration.target == "interpret"
     }
@@ -102,7 +101,7 @@ class AzoraRunInterpretProducer : AzoraRunConfigurationProducerBase() {
         sourceElement: Ref<PsiElement>
     ): Boolean {
         val (psiFile, virtualFile) = contextFile(context) ?: return false
-        if (!AZORA_ENTRY_POINT.containsMatchIn(psiFile.text)) return false
+        if (!contextFor(context, psiFile).main) return false
 
         configuration.filePath = virtualFile.path
         configuration.mode = MODE_RUN
@@ -122,8 +121,8 @@ class AzoraRunNativeProducer : AzoraRunConfigurationProducerBase() {
         configuration: AzoraRunConfiguration,
         context: ConfigurationContext
     ): Boolean {
-        val (_, virtualFile) = contextFile(context) ?: return false
-        return !configuration.isTest &&
+        val (psiFile, virtualFile) = contextFile(context) ?: return false
+        return !configuration.isTest && contextFor(context, psiFile).main &&
             configuration.filePath == virtualFile.path &&
             configuration.target == "native"
     }
@@ -134,7 +133,7 @@ class AzoraRunNativeProducer : AzoraRunConfigurationProducerBase() {
         sourceElement: Ref<PsiElement>
     ): Boolean {
         val (psiFile, virtualFile) = contextFile(context) ?: return false
-        if (!AZORA_ENTRY_POINT.containsMatchIn(psiFile.text)) return false
+        if (!contextFor(context, psiFile).main) return false
 
         val targets = runCatching {
             AzoraProjectConfigService.getInstance(context.project).declaredTargets()

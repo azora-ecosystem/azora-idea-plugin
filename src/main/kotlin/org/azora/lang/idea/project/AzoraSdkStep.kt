@@ -84,8 +84,8 @@ class AzoraSdkStep(parentStep: NewProjectWizardStep) : AbstractNewProjectWizardS
                     val path = it.text.trim()
                     when {
                         path.isEmpty() -> error("Azora SDK path must be specified.")
-                        !File(path).isDirectory -> error("Azora SDK path does not exist.")
-                        !File(path, "bin/azora").exists() -> error("Invalid Azora SDK: bin/azora not found.")
+                        !File(expandSdkPath(path)).isDirectory -> error("Azora SDK path does not exist.")
+                        findAzoraCompiler(path) == null -> error("Invalid Azora SDK: no executable compiler under bin or build.")
                         else -> null
                     }
                 }

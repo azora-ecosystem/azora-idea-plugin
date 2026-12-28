@@ -39,8 +39,14 @@ class AzoraRunLineMarkerContributor : RunLineMarkerContributor() {
         val type = element.node?.elementType ?: return null
 
         if (type == AzoraTokenTypes.DECLARATION_KEYWORD && element.text == "test") {
-            val name = testName(element)
-            val label = if (name != null) "Run test '$name'" else "Run tests in ${file.name}"
+            val next = generateSequence(element.nextSibling) { it.nextSibling }
+                .firstOrNull { it.node.elementType !in AzoraTokenTypes.IGNORABLE } ?: return null
+            val name = when (next.node.elementType) {
+                AzoraTokenTypes.STRING_LITERAL -> next.text.removeSurrounding("\"")
+                AzoraTokenTypes.L_BRACE -> ""
+                else -> return null
+            }
+            val label = if (name.isNotEmpty()) "Run test '$name'" else "Run tests in ${file.name}"
             return Info(AllIcons.RunConfigurations.TestState.Run, ExecutorAction.getActions(0)) { label }
         }
 
@@ -57,25 +63,10 @@ class AzoraRunLineMarkerContributor : RunLineMarkerContributor() {
         return null
     }
 
-    /** The quoted name that follows a `test` keyword, if there is one. */
-    private fun testName(testKeyword: PsiElement): String? {
-        val next = nextMeaningful(testKeyword) ?: return null
-        if (next.node?.elementType != AzoraTokenTypes.STRING_LITERAL) return null
-        return next.text.trim('"').takeIf { it.isNotEmpty() }
-    }
-
     private fun previousMeaningful(element: PsiElement): PsiElement? {
         var sibling = element.prevSibling
         while (sibling != null && AzoraTokenTypes.IGNORABLE.contains(sibling.node?.elementType)) {
             sibling = sibling.prevSibling
-        }
-        return sibling
-    }
-
-    private fun nextMeaningful(element: PsiElement): PsiElement? {
-        var sibling = element.nextSibling
-        while (sibling != null && AzoraTokenTypes.IGNORABLE.contains(sibling.node?.elementType)) {
-            sibling = sibling.nextSibling
         }
         return sibling
     }

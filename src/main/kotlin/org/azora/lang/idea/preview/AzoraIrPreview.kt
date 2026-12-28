@@ -234,12 +234,8 @@ internal object AzoraIrDumper {
     }
 
     /** The installed `azora`, or null when the SDK has no binary to run. */
-    private fun compilerBinary(): File? {
-        val sdk = runCatching {
-            org.azora.lang.idea.project.AzoraSdkSettings.getInstance().sdkPath()
-        }.getOrNull() ?: return null
-        return File(sdk, "bin/azora").takeIf { it.canExecute() }
-    }
+    private fun compilerBinary(): File? =
+        org.azora.lang.idea.project.AzoraSdkSettings.getInstance().compiler()
 
     private const val NO_SDK =
         "The Azora SDK has no compiler to ask.\n\n" +

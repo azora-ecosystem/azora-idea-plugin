@@ -207,11 +207,11 @@ private class AzoraNewProjectDialog : DialogWrapper(true) {
         if (langPath.isEmpty()) {
             return ValidationInfo("Azora SDK path must be specified.", langPathField)
         }
-        if (!File(langPath).isDirectory) {
+        if (!File(expandSdkPath(langPath)).isDirectory) {
             return ValidationInfo("Azora SDK path does not exist.", langPathField)
         }
-        if (!File(langPath, "bin/azora").exists()) {
-            return ValidationInfo("Invalid Azora SDK: bin/azora not found.", langPathField)
+        if (findAzoraCompiler(langPath) == null) {
+            return ValidationInfo("Invalid Azora SDK: no executable compiler under bin or build.", langPathField)
         }
         return null
     }

@@ -46,12 +46,24 @@ class AzoraRunConfigurationEditor(private val project: Project) : SettingsEditor
     /** Combo box choosing between running the program and running its tests. */
     private val modeCombo = JComboBox(arrayOf(RUN_LABEL, TEST_LABEL))
 
+    private val testFilter = JTextField()
+    private val watch = JCheckBox("Hot reload on save")
+    private val hint = JLabel("Single-file native and WebAssembly runs always watch for changes.")
+
+    private fun updateMode() {
+        val testing = modeCombo.selectedItem == TEST_LABEL
+        testFilter.isEnabled = testing
+        watch.isEnabled = !testing && targetCombo.selectedItem != "web-wasm"
+        hint.isVisible = !testing
+    }
+
     init {
         filePathField.addBrowseFolderListener(
             project,
             FileChooserDescriptorFactory.createSingleFileDescriptor("az")
         )
-        modeCombo.addActionListener { targetCombo.isEnabled = modeCombo.selectedItem != TEST_LABEL }
+        modeCombo.addActionListener { updateMode() }
+        targetCombo.addActionListener { updateMode() }
         refreshTargets()
     }
 
@@ -65,7 +77,7 @@ class AzoraRunConfigurationEditor(private val project: Project) : SettingsEditor
         } catch (_: Exception) {
             listOf("interpret", "native")
         }
-        targetCombo.model = DefaultComboBoxModel(targets.toTypedArray())
+        targetCombo.model = DefaultComboBoxModel((targets + SUPPORTED_RUN_TARGETS).distinct().toTypedArray())
     }
 
     /**
@@ -99,6 +111,14 @@ class AzoraRunConfigurationEditor(private val project: Project) : SettingsEditor
         gbc.gridx = 1; gbc.gridy = 2; gbc.weightx = 1.0
         panel.add(targetCombo, gbc)
 
+        gbc.gridx = 0; gbc.gridy = 3; gbc.weightx = 0.0
+        panel.add(JLabel("Test name contains:"), gbc)
+        gbc.gridx = 1; gbc.weightx = 1.0
+        panel.add(testFilter, gbc)
+        gbc.gridy = 4
+        panel.add(watch, gbc)
+        gbc.gridy = 5
+        panel.add(hint, gbc)
         return panel
     }
 
@@ -108,6 +128,8 @@ class AzoraRunConfigurationEditor(private val project: Project) : SettingsEditor
      * @param config the run configuration to update.
      */
     override fun applyEditorTo(config: AzoraRunConfiguration) {
+        config.testFilter = testFilter.text
+        config.watch = watch.isSelected
         config.filePath = filePathField.text.trim()
         config.mode = if (modeCombo.selectedItem == TEST_LABEL) MODE_TEST else MODE_RUN
         config.target = targetCombo.selectedItem as? String ?: "interpret"
@@ -125,7 +147,9 @@ class AzoraRunConfigurationEditor(private val project: Project) : SettingsEditor
         modeCombo.selectedItem = if (config.isTest) TEST_LABEL else RUN_LABEL
         refreshTargets()
         targetCombo.selectedItem = config.target
-        targetCombo.isEnabled = !config.isTest
+        testFilter.text = config.testFilter
+        watch.isSelected = config.watch
+        updateMode()
     }
 
     private companion object {

@@ -18,13 +18,14 @@ package org.azora.lang.idea.project
 
 import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.components.*
+import java.io.File
 
 /**
  * Application-level persistent service storing the Azora SDK location.
  *
  * Persisted to `AzoraSdkSettings.xml` in the IDE's config directory.
  * The SDK path is used by run configurations, the build system, and
- * the project wizard to locate the `azora` and `azora-build` binaries.
+ * the project wizard to locate the native `azora` binary.
  */
 @Service(Service.Level.APP)
 @State(
@@ -41,12 +42,10 @@ class AzoraSdkSettings : SimplePersistentStateComponent<AzoraSdkSettingsState>(A
      * @return the absolute filesystem path to the Azora SDK root.
      */
     fun sdkPath(): String {
-        val path = state.langPath
-        val resolved = if (path.isNullOrEmpty()) defaultSdkPath() else path
-        return if (resolved.startsWith("~/"))
-            System.getProperty("user.home") + resolved.substring(1)
-        else resolved
+        return expandSdkPath(state.langPath?.takeIf { it.isNotBlank() } ?: defaultSdkPath())
     }
+
+    fun compiler(): File? = findAzoraCompiler(sdkPath())
 
     companion object {
         /**
@@ -75,7 +74,23 @@ class AzoraSdkSettingsState : BaseState() {
  * @return the absolute default path using the current user's home directory.
  */
 private fun defaultSdkPath(): String =
-    System.getProperty("user.home") + "/.azoralang"
+    System.getenv("AZORA_HOME")?.takeIf { it.isNotBlank() } ?: (System.getProperty("user.home") + "/.azoralang")
+
+internal fun expandSdkPath(path: String): String = when {
+    path == "~" -> System.getProperty("user.home")
+    path.startsWith("~/") -> System.getProperty("user.home") + path.substring(1)
+    else -> path
+}
+
+/** Installed SDKs, Windows SDKs and local compiler builds share this lookup. */
+internal fun findAzoraCompiler(path: String): File? {
+    if (path.isBlank()) return null
+    val root = File(expandSdkPath(path.trim()))
+    if (!root.isAbsolute) return null
+    val name = if (File.separatorChar == '\\') "azora.exe" else "azora"
+    return listOf("bin", "build/release", "build/debug")
+        .map { File(root, "$it/$name") }.firstOrNull { it.isFile && it.canExecute() }
+}
 
 /**
  * Converts a string to `snake_case`.

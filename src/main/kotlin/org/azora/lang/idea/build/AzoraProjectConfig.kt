@@ -35,16 +35,7 @@ import com.intellij.ui.EditorNotifications
 import java.io.File
 
 /** Every compilation/execution target the Azora toolchain understands. */
-val VALID_TARGETS = setOf(
-    "interpret",
-    "native",
-    "web-js",
-    "web-wasm",
-    "kotlin-jvm",
-    "kmp",
-    "csharp",
-    "python",
-)
+val VALID_TARGETS = org.azora.lang.idea.run.SUPPORTED_RUN_TARGETS
 
 /** Manifest file names recognized at a project or package root, in priority order. */
 val MANIFEST_NAMES = listOf("package.azon", "workspace.azon", "azora.azon", "project.azon")
@@ -106,7 +97,7 @@ data class AzoraManifest(
         }
 
     /** Targets that the toolchain actually supports, never empty. */
-    val validTargets: List<String> get() = targets.filter { it in VALID_TARGETS }.ifEmpty { listOf("interpret") }
+    val validTargets: List<String> get() = targets.filter { it in VALID_TARGETS }.distinct().ifEmpty { listOf("interpret") }
 
     companion object {
         val EMPTY = AzoraManifest()

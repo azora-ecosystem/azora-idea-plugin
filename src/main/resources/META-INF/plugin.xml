@@ -169,6 +169,7 @@
             implementation="org.azora.lang.idea.azon.AzonLineIndentProvider"/>
 
         <!-- ── Project model ───────────────────────────────────────── -->
+        <applicationConfigurable id="azora.sdk" displayName="Azora" parentId="language" instance="org.azora.lang.idea.project.AzoraSdkConfigurable"/>
 
         <projectService
             serviceImplementation="org.azora.lang.idea.lsp.AzoraLspService"/>
