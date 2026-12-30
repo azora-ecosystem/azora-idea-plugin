@@ -6,7 +6,7 @@ runs:
     - uses: actions/checkout@v4
       with:
         repository: azora-ecosystem/azora-lang
-        ref: 568c55fc8c572b8bb88fb78e07d55d0a18e848eb
+        ref: 30c91448d85a19b027de1a76538d0e9b2a1321ce
         path: .azora-compiler
         persist-credentials: false
 
@@ -23,7 +23,7 @@ runs:
     - uses: actions/checkout@v4
       with:
         repository: azora-ecosystem/azora-lang
-        ref: 6ba479ae86da1dafa34f2779dc6bde7d01fa1108
+        ref: 2bd0f2dc649b80a4347762310208a194f71c51c2
         path: .azora-native
         persist-credentials: false
 
@@ -37,7 +37,7 @@ runs:
     - uses: actions/checkout@v4
       with:
         repository: azora-ecosystem/azora-engine
-        ref: 46da3ad29410e83fd592aec0a49f17dafa515136
+        ref: f0697a21010f051abe38b7a57cf3977c4826e714
         path: .azora-engine
         sparse-checkout: packages
         persist-credentials: false

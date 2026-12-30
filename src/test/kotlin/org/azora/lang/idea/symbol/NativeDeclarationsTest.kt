@@ -41,6 +41,6 @@ class NativeDeclarationsTest {
             assertFalse(template.getAttribute("value").contains("[self:"))
             assertEquals(id, (template.getElementsByTagName("option").item(0) as Element).getAttribute("name"))
         }
-        assertTrue(names.containsAll(listOf("method", "assert", "ctor", "test")))
+        assertTrue(names.containsAll(listOf("method", "assert", "ctor", "test", "slots", "fill", "repeatctor")))
     }
 }

@@ -5,7 +5,7 @@ plugins {
 }
 
 group = "org.azora.lang"
-version = providers.gradleProperty("azoraPluginVersion").getOrElse("0.1.4")
+version = providers.gradleProperty("azoraPluginVersion").getOrElse("0.1.5")
 
 repositories {
     mavenCentral()
@@ -54,6 +54,7 @@ intellijPlatform {
         }
         changeNotes = """
             <ul>
+                <li>Complete and check .[count] and .[args; count] initializers.</li>
                 <li>Native diagnostics for local, transitive, locked Git and vendored dependencies.</li>
                 <li>Resolve Azora Engine imports and select an Engine checkout in Settings.</li>
                 <li>Refresh affected files after unsaved dependency edits and cancel outdated analysis.</li>

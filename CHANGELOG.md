@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.5
+
+- Complete `.[count]` and `.[args; count]` with the slots, fill and repeatctor templates.
+- Bundle a language server that parses repeated initializers and their constructors.
+
 ## 0.1.4
 
 - Native diagnostics now follow local and transitive dependencies, workspace locks, cached Git revisions and matching vendor snapshots.

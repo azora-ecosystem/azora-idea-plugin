@@ -491,8 +491,8 @@ class AzoraSemanticModelTest {
             func rehash[self!]() {
                 fin oldKeys = self.keys
                 fin oldValues = self.values
-                let newKeys: K* = alloc .() * 8
-                let newValues: V* = alloc .() * 8
+                let newKeys: K* = alloc .[8]
+                let newValues: V* = alloc .[8]
                 use(oldKeys, oldValues, newKeys, newValues)
             }
         """.trimIndent()

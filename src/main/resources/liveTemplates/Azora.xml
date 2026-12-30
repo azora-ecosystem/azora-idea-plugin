@@ -72,6 +72,20 @@
   <template name="annot" value="annot @$NAME$ for .$TARGET$ {&#10;    fin $FIELD$: $TYPE$&#10;    $END$&#10;}" description="Annotation declaration" toReformat="true" toShortenFQNames="false"><variable name="NAME" expression="" defaultValue="&quot;Name&quot;" alwaysStopAt="true"/><variable name="TARGET" expression="" defaultValue="&quot;Pack&quot;" alwaysStopAt="true"/><variable name="FIELD" expression="" defaultValue="&quot;value&quot;" alwaysStopAt="true"/><variable name="TYPE" expression="" defaultValue="&quot;Type&quot;" alwaysStopAt="true"/><context><option name="AZORA" value="true"/></context></template>
   <template name="graph" value="graph $NAME$ {&#10;    solo $SERVICE$()&#10;    $END$&#10;}" description="Dependency graph" toReformat="true" toShortenFQNames="false"><variable name="NAME" expression="" defaultValue="&quot;AppGraph&quot;" alwaysStopAt="true"/><variable name="SERVICE" expression="" defaultValue="&quot;Service&quot;" alwaysStopAt="true"/><context><option name="AZORA" value="true"/></context></template>
   <template name="prop" value="prop &amp;.$NAME$: $TYPE$ = $VALUE$$END$" description="Computed property" toReformat="true" toShortenFQNames="false"><variable name="NAME" expression="" defaultValue="&quot;name&quot;" alwaysStopAt="true"/><variable name="TYPE" expression="" defaultValue="&quot;Type&quot;" alwaysStopAt="true"/><variable name="VALUE" expression="" defaultValue="&quot;value&quot;" alwaysStopAt="true"/><context><option name="AZORA" value="true"/></context></template>
+  <template name="slots" value=".[$COUNT$]" description="Initialize a collection by count" toReformat="true" toShortenFQNames="false">
+    <variable name="COUNT" expression="" defaultValue="&quot;count&quot;" alwaysStopAt="true"/>
+    <context><option name="AZORA" value="true"/></context>
+  </template>
+  <template name="fill" value=".[$ARGS$; $COUNT$]" description="Repeat a value or comma-separated constructor arguments" toReformat="true" toShortenFQNames="false">
+    <variable name="ARGS" expression="" defaultValue="&quot;value&quot;" alwaysStopAt="true"/>
+    <variable name="COUNT" expression="" defaultValue="&quot;count&quot;" alwaysStopAt="true"/>
+    <context><option name="AZORA" value="true"/></context>
+  </template>
+  <template name="repeatctor" value="ctor .[$PARAM$: $TYPE$; count] {&#10;    $END$&#10;}" description="Repeated constructor" toReformat="true" toShortenFQNames="false">
+    <variable name="PARAM" expression="" defaultValue="&quot;fill&quot;" alwaysStopAt="true"/>
+    <variable name="TYPE" expression="" defaultValue="&quot;T&quot;" alwaysStopAt="true"/>
+    <context><option name="AZORA" value="true"/></context>
+  </template>
   <template name="ctor" value="ctor .($PARAM$: $TYPE$) {&#10;    self.$FIELD$ = $PARAM$&#10;    $END$&#10;}" description="Constructor" toReformat="true" toShortenFQNames="false"><variable name="PARAM" expression="" defaultValue="&quot;value&quot;" alwaysStopAt="true"/><variable name="TYPE" expression="" defaultValue="&quot;Type&quot;" alwaysStopAt="true"/><variable name="FIELD" expression="" defaultValue="&quot;field&quot;" alwaysStopAt="true"/><context><option name="AZORA" value="true"/></context></template>
   <template name="reactctor" value="react ctor (anchor: Anchor&amp;).($PARAM$: $TYPE$): Entity {&#10;    $END$&#10;}" description="Reactive constructor" toReformat="true" toShortenFQNames="false"><variable name="PARAM" expression="" defaultValue="&quot;value&quot;" alwaysStopAt="true"/><variable name="TYPE" expression="" defaultValue="&quot;Type&quot;" alwaysStopAt="true"/><context><option name="AZORA" value="true"/></context></template>
   <template name="oper" value="oper$OP$ &amp;.(other: Self&amp;): Self {&#10;    $END$&#10;}" description="Operator overload" toReformat="true" toShortenFQNames="false"><variable name="OP" expression="" defaultValue="&quot;+&quot;" alwaysStopAt="true"/><context><option name="AZORA" value="true"/></context></template>
